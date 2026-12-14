@@ -801,14 +801,28 @@ public class MainController {
             Stage stage = new Stage();
             com.swstock.MainApp.applyAppIcon(stage);
             stage.setTitle(produto == null ? "SWStock - Novo Produto" : "SWStock - Detalhes do Produto: " + produto.getNome());
-            stage.initModality(Modality.APPLICATION_MODAL);
-            stage.initOwner(rootPane.getScene().getWindow());
-            Scene scene = new Scene(root, 1080, 800);
+            stage.initModality(Modality.WINDOW_MODAL);
+            javafx.stage.Window owner = rootPane.getScene().getWindow();
+            stage.initOwner(owner);
+
+            // Dimensiona o modal para preencher a área útil do monitor sem usar setMaximized(true),
+            // evitando conflitos de foco/Z-order no Windows com janelas modais maximizadas.
+            javafx.geometry.Rectangle2D screenBounds = resolverLimitesTelaAtual(owner);
+            double targetW = Math.max(920, screenBounds.getWidth());
+            double targetH = Math.max(680, screenBounds.getHeight());
+            Scene scene = new Scene(root, targetW, targetH);
             stage.setScene(scene);
-            stage.setMaximized(true);
             stage.setMinWidth(920);
             stage.setMinHeight(680);
-            stage.centerOnScreen();
+            stage.setX(screenBounds.getMinX());
+            stage.setY(screenBounds.getMinY());
+            stage.setWidth(targetW);
+            stage.setHeight(targetH);
+
+            stage.showingProperty().addListener((obs, oldV, newV) ->
+                    com.swstock.Launcher.logDiagnostico("ProductDetailModal showing=" + newV));
+            stage.iconifiedProperty().addListener((obs, oldV, newV) ->
+                    com.swstock.Launcher.logDiagnostico("ProductDetailModal iconified=" + newV));
 
             controller.setDialogStage(stage);
             controller.setProdutoDAO(produtoDAO);
@@ -816,11 +830,28 @@ public class MainController {
             controller.setOnOpenMapCallback(loc -> abrirMapaComDestaque(loc));
             controller.setProduto(produto);
 
+            com.swstock.Launcher.logDiagnostico("Abrindo ProductDetailModal: "
+                    + (produto != null ? produto.getCodigoLoja() + " - " + produto.getNome() : "Novo Produto"));
             stage.show();
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Erro ao abrir modal de detalhes.", e);
             mostrarAlerta(Alert.AlertType.ERROR, "Erro", "Não foi possível abrir os detalhes do produto: " + e.getMessage());
         }
+    }
+
+    private javafx.geometry.Rectangle2D resolverLimitesTelaAtual(javafx.stage.Window owner) {
+        try {
+            if (owner != null && !Double.isNaN(owner.getX()) && !Double.isNaN(owner.getY())) {
+                double cx = owner.getX() + Math.max(1.0, owner.getWidth()) / 2.0;
+                double cy = owner.getY() + Math.max(1.0, owner.getHeight()) / 2.0;
+                var screens = javafx.stage.Screen.getScreensForRectangle(cx, cy, 1, 1);
+                if (screens != null && !screens.isEmpty()) {
+                    return screens.get(0).getVisualBounds();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return javafx.stage.Screen.getPrimary().getVisualBounds();
     }
 
     @FXML

@@ -35,8 +35,8 @@ public class ProdutoCorDAO {
         List<ProdutoCor> lista = new ArrayList<>();
         String sql = "SELECT id, produto_id, nome_cor, quantidade FROM produto_cores WHERE produto_id = ? ORDER BY nome_cor ASC";
 
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, produtoId);
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
@@ -57,8 +57,8 @@ public class ProdutoCorDAO {
      */
     public ProdutoCor findById(int id) throws SQLException {
         String sql = "SELECT id, produto_id, nome_cor, quantidade FROM produto_cores WHERE id = ?";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, id);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
@@ -86,8 +86,8 @@ public class ProdutoCorDAO {
         }
         String nomeLimpo = nomeCor.trim().toUpperCase();
         String sql = "INSERT INTO produto_cores (produto_id, nome_cor, quantidade) VALUES (?, ?, ?)";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, produtoId);
             stmt.setString(2, nomeLimpo);
             stmt.setInt(3, Math.max(0, quantidadeInicial));
@@ -128,8 +128,8 @@ public class ProdutoCorDAO {
         }
 
         String sql = "UPDATE produto_cores SET quantidade = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, novaQtd);
             stmt.setInt(2, corId);
             int affected = stmt.executeUpdate();
@@ -155,8 +155,8 @@ public class ProdutoCorDAO {
         registrarHistoricoCor(cor.getProdutoId(), cor.getNomeCor(), cor.getQuantidade(), 0, "Exclusão de cor [" + cor.getNomeCor() + "]", resp);
 
         String sql = "DELETE FROM produto_cores WHERE id = ?";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, corId);
             return stmt.executeUpdate() > 0;
         }
@@ -171,8 +171,8 @@ public class ProdutoCorDAO {
      */
     public int getTotalQuantidadeCores(int produtoId) throws SQLException {
         String sql = "SELECT SUM(quantidade) as total FROM produto_cores WHERE produto_id = ?";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, produtoId);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
@@ -188,8 +188,8 @@ public class ProdutoCorDAO {
      */
     public boolean hasCores(int produtoId) throws SQLException {
         String sql = "SELECT 1 FROM produto_cores WHERE produto_id = ? LIMIT 1";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, produtoId);
             try (ResultSet rs = stmt.executeQuery()) {
                 return rs.next();
@@ -203,8 +203,8 @@ public class ProdutoCorDAO {
     public java.util.Map<Integer, List<ProdutoCor>> getAllCoresAgrupadas() throws SQLException {
         java.util.Map<Integer, List<ProdutoCor>> mapa = new java.util.HashMap<>();
         String sql = "SELECT id, produto_id, nome_cor, quantidade FROM produto_cores ORDER BY nome_cor ASC";
-        try (Connection conn = dbManager.getConnection();
-             Statement stmt = conn.createStatement();
+        Connection conn = dbManager.getConnection();
+        try (Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
                 int pId = rs.getInt("produto_id");
@@ -229,8 +229,8 @@ public class ProdutoCorDAO {
         String motivoFinal = (motivo != null && !motivo.trim().isEmpty()) ? motivo.trim() : "Modificação de estoque [" + nomeCor + "]";
         String resp = (responsavel != null && !responsavel.trim().isEmpty()) ? responsavel : "Não informado";
 
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, produtoId);
             stmt.setString(2, tipo);
             stmt.setInt(3, diff);

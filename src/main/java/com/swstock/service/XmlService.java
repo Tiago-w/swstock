@@ -808,8 +808,8 @@ public class XmlService {
         String sqlCheck = "SELECT id FROM produto_cores WHERE produto_id = ? AND UPPER(nome_cor) = ?";
         String sqlInsert = "INSERT INTO produto_cores (produto_id, nome_cor, quantidade) VALUES (?, ?, ?)";
 
-        try (Connection conn = databaseManager.getConnection();
-             PreparedStatement checkStmt = conn.prepareStatement(sqlCheck)) {
+        Connection conn = databaseManager.getConnection();
+        try (PreparedStatement checkStmt = conn.prepareStatement(sqlCheck)) {
             checkStmt.setInt(1, produtoId);
             checkStmt.setString(2, nomeLimpo);
             try (ResultSet rs = checkStmt.executeQuery()) {
@@ -835,8 +835,8 @@ public class XmlService {
         String sqlCheck = "SELECT id FROM produto_subcategorias WHERE produto_id = ? AND UPPER(nome_subcategoria) = ?";
         String sqlInsert = "INSERT INTO produto_subcategorias (produto_id, nome_subcategoria, quantidade) VALUES (?, ?, ?)";
 
-        try (Connection conn = databaseManager.getConnection();
-             PreparedStatement checkStmt = conn.prepareStatement(sqlCheck)) {
+        Connection conn = databaseManager.getConnection();
+        try (PreparedStatement checkStmt = conn.prepareStatement(sqlCheck)) {
             checkStmt.setInt(1, produtoId);
             checkStmt.setString(2, nomeLimpo);
             try (ResultSet rs = checkStmt.executeQuery()) {
@@ -876,8 +876,8 @@ public class XmlService {
             VALUES (?, COALESCE(?, datetime('now', 'localtime')), ?, ?, ?, ?, ?, ?);
         """;
 
-        try (Connection conn = databaseManager.getConnection();
-             PreparedStatement checkStmt = conn.prepareStatement(sqlCheck)) {
+        Connection conn = databaseManager.getConnection();
+        try (PreparedStatement checkStmt = conn.prepareStatement(sqlCheck)) {
             checkStmt.setInt(1, produtoId);
             checkStmt.setString(2, dataHora != null ? dataHora : "");
             checkStmt.setString(3, tipo);
@@ -910,8 +910,8 @@ public class XmlService {
         String sqlCheck = "SELECT id, numero FROM funcionarios WHERE UPPER(TRIM(nome)) = ?;";
         String sqlInsert = "INSERT INTO funcionarios (nome, numero) VALUES (?, ?);";
         String sqlUpdate = "UPDATE funcionarios SET numero = ? WHERE id = ?;";
-        try (Connection conn = databaseManager.getConnection();
-             PreparedStatement checkStmt = conn.prepareStatement(sqlCheck)) {
+        Connection conn = databaseManager.getConnection();
+        try (PreparedStatement checkStmt = conn.prepareStatement(sqlCheck)) {
             checkStmt.setString(1, nomeFuncionario.trim().toUpperCase());
             try (ResultSet rs = checkStmt.executeQuery()) {
                 if (rs.next()) {
@@ -948,8 +948,8 @@ public class XmlService {
         String sqlInsert = "INSERT INTO bases (tamanho, nome, tipo, fabricante, quantidade, valor_compra) VALUES (?, ?, ?, ?, ?, ?);";
         String sqlUpdatePreservando = "UPDATE bases SET valor_compra = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?;";
 
-        try (Connection conn = databaseManager.getConnection();
-             PreparedStatement checkStmt = conn.prepareStatement(sqlCheck)) {
+        Connection conn = databaseManager.getConnection();
+        try (PreparedStatement checkStmt = conn.prepareStatement(sqlCheck)) {
             checkStmt.setString(1, tamLimpo.toUpperCase());
             checkStmt.setString(2, nomeLimpo.toUpperCase());
             checkStmt.setString(3, tipoLimpo);
@@ -994,8 +994,8 @@ public class XmlService {
             VALUES (?, COALESCE(?, datetime('now', 'localtime')), ?, ?, ?, ?, ?, ?);
         """;
 
-        try (Connection conn = databaseManager.getConnection();
-             PreparedStatement checkStmt = conn.prepareStatement(sqlCheck)) {
+        Connection conn = databaseManager.getConnection();
+        try (PreparedStatement checkStmt = conn.prepareStatement(sqlCheck)) {
             checkStmt.setInt(1, baseId);
             checkStmt.setString(2, dataHora != null ? dataHora : "");
             checkStmt.setString(3, tipo);

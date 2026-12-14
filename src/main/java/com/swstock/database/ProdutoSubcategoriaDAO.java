@@ -37,8 +37,8 @@ public class ProdutoSubcategoriaDAO {
         List<ProdutoSubcategoria> lista = new ArrayList<>();
         String sql = "SELECT id, produto_id, nome_subcategoria, quantidade FROM produto_subcategorias WHERE produto_id = ? ORDER BY nome_subcategoria ASC";
 
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, produtoId);
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
@@ -59,8 +59,8 @@ public class ProdutoSubcategoriaDAO {
      */
     public ProdutoSubcategoria findById(int id) throws SQLException {
         String sql = "SELECT id, produto_id, nome_subcategoria, quantidade FROM produto_subcategorias WHERE id = ?";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, id);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
@@ -85,8 +85,8 @@ public class ProdutoSubcategoriaDAO {
         }
         String nomeLimpo = nomeSubcategoria.trim().toUpperCase();
         String sql = "INSERT INTO produto_subcategorias (produto_id, nome_subcategoria, quantidade) VALUES (?, ?, ?)";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, produtoId);
             stmt.setString(2, nomeLimpo);
             stmt.setInt(3, Math.max(0, quantidadeInicial));
@@ -127,8 +127,8 @@ public class ProdutoSubcategoriaDAO {
         }
 
         String sql = "UPDATE produto_subcategorias SET quantidade = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, novaQtd);
             stmt.setInt(2, subcategoriaId);
             int affected = stmt.executeUpdate();
@@ -148,8 +148,8 @@ public class ProdutoSubcategoriaDAO {
     public boolean updateQuantidadeSemHistorico(int subcategoriaId, int novaQtd) throws SQLException {
         novaQtd = Math.max(0, novaQtd);
         String sql = "UPDATE produto_subcategorias SET quantidade = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, novaQtd);
             stmt.setInt(2, subcategoriaId);
             return stmt.executeUpdate() > 0;
@@ -168,8 +168,8 @@ public class ProdutoSubcategoriaDAO {
         registrarHistoricoSubcategoria(sub.getProdutoId(), sub.getNomeSubcategoria(), sub.getQuantidade(), 0, "Exclusão de subcategoria [" + sub.getNomeSubcategoria() + "]", resp);
 
         String sql = "DELETE FROM produto_subcategorias WHERE id = ?";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, subcategoriaId);
             return stmt.executeUpdate() > 0;
         }
@@ -184,8 +184,8 @@ public class ProdutoSubcategoriaDAO {
      */
     public int getTotalQuantidadeSubcategorias(int produtoId) throws SQLException {
         String sql = "SELECT SUM(quantidade) as total FROM produto_subcategorias WHERE produto_id = ?";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, produtoId);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
@@ -201,8 +201,8 @@ public class ProdutoSubcategoriaDAO {
      */
     public boolean hasSubcategorias(int produtoId) throws SQLException {
         String sql = "SELECT 1 FROM produto_subcategorias WHERE produto_id = ? LIMIT 1";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, produtoId);
             try (ResultSet rs = stmt.executeQuery()) {
                 return rs.next();
@@ -216,8 +216,8 @@ public class ProdutoSubcategoriaDAO {
     public Map<Integer, List<ProdutoSubcategoria>> getAllSubcategoriasAgrupadas() throws SQLException {
         Map<Integer, List<ProdutoSubcategoria>> mapa = new HashMap<>();
         String sql = "SELECT id, produto_id, nome_subcategoria, quantidade FROM produto_subcategorias ORDER BY nome_subcategoria ASC";
-        try (Connection conn = dbManager.getConnection();
-             Statement stmt = conn.createStatement();
+        Connection conn = dbManager.getConnection();
+        try (Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
                 int pId = rs.getInt("produto_id");
@@ -242,8 +242,8 @@ public class ProdutoSubcategoriaDAO {
         String motivoFinal = (motivo != null && !motivo.trim().isEmpty()) ? motivo.trim() : "Modificação de estoque [" + nomeSub + "]";
         String resp = (responsavel != null && !responsavel.trim().isEmpty()) ? responsavel : "Não informado";
 
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, produtoId);
             stmt.setString(2, tipo);
             stmt.setInt(3, diff);
@@ -265,8 +265,8 @@ public class ProdutoSubcategoriaDAO {
             return false;
         }
         String sql = "INSERT OR IGNORE INTO catalogo_subcategorias (nome) VALUES (?)";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, nomeSubcategoria.trim().toUpperCase());
             return stmt.executeUpdate() > 0;
         } catch (SQLException e) {
@@ -288,8 +288,8 @@ public class ProdutoSubcategoriaDAO {
             SELECT DISTINCT UPPER(TRIM(subcategoria)) AS sub FROM produtos WHERE subcategoria IS NOT NULL AND TRIM(subcategoria) != ''
             ORDER BY 1 ASC;
         """;
-        try (Connection conn = dbManager.getConnection();
-             Statement stmt = conn.createStatement();
+        Connection conn = dbManager.getConnection();
+        try (Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
                 String sub = rs.getString("sub");

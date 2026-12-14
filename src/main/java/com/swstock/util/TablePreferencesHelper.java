@@ -186,9 +186,6 @@ public class TablePreferencesHelper {
                 });
             }
         });
-
-        // Shutdown hook como garantia final caso o processo seja finalizado
-        Runtime.getRuntime().addShutdownHook(new Thread(salvarAcao::run));
     }
 
     private static File getLocalPreferencesFile(DatabaseManager dbManager) {

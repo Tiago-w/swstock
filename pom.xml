@@ -203,6 +203,8 @@
                                 <opts>
                                     <opt>--enable-native-access=ALL-UNNAMED</opt>
                                     <opt>-Dfile.encoding=UTF-8</opt>
+                                    <opt>-Dglass.accessible.force=false</opt>
+                                    <opt>-Dprism.order=sw</opt>
                                 </opts>
                             </jre>
                             <versionInfo>

@@ -57,6 +57,8 @@ public class MainApp extends Application {
 
     @Override
     public void start(Stage primaryStage) {
+        // Evita encerramento prematuro do JavaFX durante transições Splash -> Login -> Principal
+        Platform.setImplicitExit(false);
         applyAppIcon(primaryStage);
 
         // 1. Exibe imediatamente a Tela de Pré-carregamento (Splash Screen) com a logo central
@@ -73,6 +75,8 @@ public class MainApp extends Application {
                         + error.getMessage()
                         + "\n\nCausa: " + (error.getCause() != null ? error.getCause().getMessage() : "Desconhecida")
                         + "\n\nVerifique se o usuário possui permissão de gravação.");
+                Platform.exit();
+                System.exit(1);
             }
         );
     }
@@ -101,7 +105,10 @@ public class MainApp extends Application {
             // Se o usuário fechar a janela pelo 'X', encerra a aplicação com segurança
             loginStage.setOnCloseRequest(event -> {
                 LOGGER.info("Janela de inicialização fechada pelo operador. Encerrando aplicação...");
+                Launcher.logDiagnostico("loginStage onCloseRequest");
+                DatabaseManager.getInstance().close();
                 Platform.exit();
+                System.exit(0);
             });
 
             loginStage.show();
@@ -127,14 +134,24 @@ public class MainApp extends Application {
             primaryStage.setMinHeight(600);
             primaryStage.setScene(scene);
 
-            // Garante o fechamento seguro do banco ao clicar no 'X' da janela principal
+            primaryStage.showingProperty().addListener((obs, oldV, newV) ->
+                    Launcher.logDiagnostico("primaryStage showing=" + newV));
+            primaryStage.iconifiedProperty().addListener((obs, oldV, newV) ->
+                    Launcher.logDiagnostico("primaryStage iconified=" + newV));
+
+            // Garante o fechamento seguro do banco e do processo JVM ao clicar no 'X' da janela principal
             primaryStage.setOnCloseRequest(event -> {
                 LOGGER.info("Janela principal fechada. Encerrando conexões SQLite...");
+                Launcher.logDiagnostico("primaryStage onCloseRequest");
                 DatabaseManager.getInstance().close();
+                Platform.exit();
+                System.exit(0);
             });
 
             primaryStage.show();
+            Platform.setImplicitExit(true);
             LOGGER.info("SWStock iniciado com sucesso. Operador ativo: " + SessionManager.getInstance().getResponsavelAtual());
+            Launcher.logDiagnostico("primaryStage aberta | Operador=" + SessionManager.getInstance().getResponsavelAtual());
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Falha crítica ao iniciar interface principal do SWStock.", e);
             exibirErroFatal(primaryStage, "Falha Crítica ao Iniciar SWStock",
@@ -157,6 +174,7 @@ public class MainApp extends Application {
     public void stop() throws Exception {
         super.stop();
         LOGGER.info("Aplicação finalizada. Executando cleanup...");
+        Launcher.logDiagnostico("MainApp.stop() executado");
         DatabaseManager.getInstance().close();
     }
 

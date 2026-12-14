@@ -1770,6 +1770,92 @@
     -fx-text-fill: #FFFFFF;
 }
 
+/* ==========================================================================
+   Seletor Dropdown Inline (Zero PopupWindow nativo — 100% estável no Windows)
+   ========================================================================== */
+.inline-dropdown-trigger {
+    -fx-pref-height: 36px;
+    -fx-min-height: 36px;
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 8px;
+    -fx-border-color: #CBD5E1;
+    -fx-border-radius: 8px;
+    -fx-border-width: 1.2px;
+    -fx-padding: 0 10px 0 12px;
+    -fx-cursor: hand;
+}
+
+.inline-dropdown-trigger:hover {
+    -fx-background-color: #F8FAFC;
+    -fx-border-color: #94A3B8;
+}
+
+.inline-dropdown-trigger:focused {
+    -fx-border-color: #1565C0;
+    -fx-border-width: 1.5px;
+    -fx-background-color: #FFFFFF;
+}
+
+.inline-dropdown-value {
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #0F172A;
+}
+
+.inline-dropdown-popup {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 10px;
+    -fx-border-color: #CBD5E1;
+    -fx-border-radius: 10px;
+    -fx-border-width: 1.2px;
+    -fx-padding: 8px;
+    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.22), 18, 0, 0, 6);
+}
+
+.inline-dropdown-search {
+    -fx-pref-height: 32px;
+    -fx-background-color: #F8FAFC;
+    -fx-background-radius: 7px;
+    -fx-border-color: #CBD5E1;
+    -fx-border-radius: 7px;
+    -fx-border-width: 1px;
+    -fx-padding: 0 10px;
+    -fx-font-size: 12px;
+    -fx-text-fill: #0F172A;
+    -fx-prompt-text-fill: #94A3B8;
+}
+
+.inline-dropdown-search:focused {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #1565C0;
+}
+
+.inline-dropdown-list {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 0;
+}
+
+.inline-dropdown-list .list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: #1E293B;
+    -fx-font-size: 12.5px;
+    -fx-padding: 7px 10px;
+    -fx-background-radius: 6px;
+    -fx-cursor: hand;
+}
+
+.inline-dropdown-list .list-cell:filled:hover {
+    -fx-background-color: #EFF6FF;
+    -fx-text-fill: #0D47A1;
+}
+
+.inline-dropdown-list .list-cell:filled:selected {
+    -fx-background-color: #DBEAFE;
+    -fx-text-fill: #0D47A1;
+    -fx-font-weight: bold;
+}
+
 
 
 

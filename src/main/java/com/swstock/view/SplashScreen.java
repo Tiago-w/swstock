@@ -133,10 +133,10 @@ public class SplashScreen {
             fadeOut.setFromValue(1.0);
             fadeOut.setToValue(0.0);
             fadeOut.setOnFinished(ev -> {
-                stage.close();
                 if (onReady != null) {
                     onReady.run();
                 }
+                stage.close();
             });
             fadeOut.play();
         });

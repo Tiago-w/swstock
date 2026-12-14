@@ -18,18 +18,20 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
+import javafx.geometry.Bounds;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
-import javafx.scene.control.skin.ComboBoxListViewSkin;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Pane;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
@@ -54,6 +56,7 @@ public class ProductDetailController {
     private static final Logger LOGGER = Logger.getLogger(ProductDetailController.class.getName());
     private static final DateTimeFormatter DATE_DISPLAY_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
+    @FXML private StackPane rootStackPane;
     @FXML private Label lblModalNome;
     @FXML private Label lblModalCodigo;
     @FXML private Label lblAutoSaveStatus;
@@ -73,14 +76,24 @@ public class ProductDetailController {
     @FXML private Label lblEstoqueInicial;
     @FXML private Label lblQuantidadeDesc;
 
-    @FXML private ComboBox<String> cbCorAtual;
+    @FXML private Button btnCorAtual;
+    @FXML private HBox boxCorAtualTrigger;
+    @FXML private Label lblCorAtualValor;
     @FXML private Button btnAdicionarCor;
     @FXML private Button btnVerCores;
 
-    @FXML private ComboBox<String> cbSubcategoriaAtual;
+    @FXML private Button btnSubcategoriaAtual;
+    @FXML private HBox boxSubcategoriaAtualTrigger;
+    @FXML private Label lblSubcategoriaAtualValor;
     @FXML private CheckBox chkPossuiSubcategorias;
     @FXML private Button btnAdicionarSubcategoria;
     @FXML private Button btnVerSubcategorias;
+
+    // Dropdown inline em cena (zero PopupWindow nativo)
+    @FXML private Pane dropdownBackdrop;
+    @FXML private VBox dropdownOverlay;
+    @FXML private TextField txtDropdownFiltro;
+    @FXML private ListView<DropdownItem> lvDropdownOpcoes;
 
     @FXML private HBox boxLoadingWeb;
     @FXML private Label lblLoadingWebText;
@@ -126,9 +139,27 @@ public class ProductDetailController {
     private FuncionarioDAO funcionarioDAO;
     private final ToggleGroup toggleGroupOperadores = new ToggleGroup();
     private String responsavelEdicaoSelecionado = null;
+    private record DropdownItem(int originalIndex, String label) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    private enum DropdownTipo {
+        NENHUM, COR, SUBCATEGORIA
+    }
+
     private final ObservableList<HistoricoEstoque> historicoList = FXCollections.observableArrayList();
     private final ObservableList<ProdutoCor> coresDoProduto = FXCollections.observableArrayList();
     private final ObservableList<ProdutoSubcategoria> subcategoriasDoProduto = FXCollections.observableArrayList();
+    private final ObservableList<String> corOpcoesLabels = FXCollections.observableArrayList();
+    private final ObservableList<String> subcategoriaOpcoesLabels = FXCollections.observableArrayList();
+    private final List<DropdownItem> dropdownTodosItens = new ArrayList<>();
+    private final ObservableList<DropdownItem> dropdownItensFiltrados = FXCollections.observableArrayList();
+    private DropdownTipo dropdownAberto = DropdownTipo.NENHUM;
+    private int indiceCorSelecionada = 0;
+    private int indiceSubcategoriaSelecionada = 0;
     private ProdutoCor corAtiva = null;
     private ProdutoSubcategoria subcategoriaAtiva = null;
 
@@ -161,6 +192,7 @@ public class ProductDetailController {
         configurarSeletorOperadoresRapidos();
         configurarCampoQuantidade();
         configurarTabelaHistorico();
+        configurarDropdownInline();
         configurarSeletorCores();
         configurarSeletorSubcategorias();
     }
@@ -259,9 +291,6 @@ public class ProductDetailController {
 
         if (btnSalvar != null) {
             btnSalvar.setDisable(!selecionado);
-            btnSalvar.setTooltip(selecionado
-                    ? new Tooltip("Salvar alterações como " + responsavelEdicaoSelecionado)
-                    : new Tooltip("Selecione quem realizou a alteração acima para liberar o botão Salvar."));
         }
 
         if (boxQuickOperator != null) {
@@ -298,7 +327,6 @@ public class ProductDetailController {
             com.swstock.util.SessionManager.getInstance().responsavelAtualProperty().addListener((obs, oldVal, newVal) -> {
                 btnResponsavelSessao.setText("👤 Responsável: " + (newVal != null ? newVal : "Administrador"));
             });
-            btnResponsavelSessao.setTooltip(new Tooltip("Responsável ativo na sessão. Clique para alternar."));
         }
     }
 
@@ -308,52 +336,332 @@ public class ProductDetailController {
         com.swstock.util.SessionManager.getInstance().trocarResponsavel(owner);
     }
 
+    private void configurarDropdownInline() {
+        if (boxCorAtualTrigger != null && btnCorAtual != null) {
+            boxCorAtualTrigger.prefWidthProperty().bind(btnCorAtual.widthProperty().subtract(22));
+        }
+        if (boxSubcategoriaAtualTrigger != null && btnSubcategoriaAtual != null) {
+            boxSubcategoriaAtualTrigger.prefWidthProperty().bind(btnSubcategoriaAtual.widthProperty().subtract(22));
+        }
+
+        if (dropdownBackdrop != null) {
+            dropdownBackdrop.setOnMousePressed(e -> {
+                fecharDropdownInline();
+                e.consume();
+            });
+        }
+
+        if (lvDropdownOpcoes != null) {
+            lvDropdownOpcoes.setItems(dropdownItensFiltrados);
+            lvDropdownOpcoes.setCellFactory(listView -> new ListCell<>() {
+                @Override
+                protected void updateItem(DropdownItem item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || item == null) {
+                        setText(null);
+                        setStyle("");
+                    } else {
+                        boolean ativo = (dropdownAberto == DropdownTipo.COR && item.originalIndex() == indiceCorSelecionada)
+                                || (dropdownAberto == DropdownTipo.SUBCATEGORIA && item.originalIndex() == indiceSubcategoriaSelecionada);
+                        setText(ativo ? "✓  " + item.label() : item.label());
+                        setStyle(ativo ? "-fx-font-weight: bold; -fx-text-fill: #0D47A1;" : "");
+                    }
+                }
+
+                {
+                    setOnMouseClicked(ev -> {
+                        if (!isEmpty() && getItem() != null) {
+                            confirmarItemDropdownInline(getItem());
+                            ev.consume();
+                        }
+                    });
+                }
+            });
+
+            lvDropdownOpcoes.addEventFilter(KeyEvent.KEY_PRESSED, ev -> {
+                if (ev.getCode() == KeyCode.ESCAPE) {
+                    fecharDropdownInline();
+                    ev.consume();
+                } else if (ev.getCode() == KeyCode.ENTER) {
+                    DropdownItem selected = lvDropdownOpcoes.getSelectionModel().getSelectedItem();
+                    if (selected == null && !dropdownItensFiltrados.isEmpty()) {
+                        selected = dropdownItensFiltrados.get(0);
+                    }
+                    if (selected != null) {
+                        confirmarItemDropdownInline(selected);
+                    }
+                    ev.consume();
+                }
+            });
+        }
+
+        if (txtDropdownFiltro != null) {
+            txtDropdownFiltro.textProperty().addListener((obs, oldVal, newVal) -> aplicarFiltroDropdownInline(newVal));
+            txtDropdownFiltro.addEventFilter(KeyEvent.KEY_PRESSED, ev -> {
+                if (ev.getCode() == KeyCode.ESCAPE) {
+                    fecharDropdownInline();
+                    ev.consume();
+                } else if (ev.getCode() == KeyCode.ENTER) {
+                    DropdownItem selected = lvDropdownOpcoes != null ? lvDropdownOpcoes.getSelectionModel().getSelectedItem() : null;
+                    if (selected == null && !dropdownItensFiltrados.isEmpty()) {
+                        selected = dropdownItensFiltrados.get(0);
+                    }
+                    if (selected != null) {
+                        confirmarItemDropdownInline(selected);
+                    }
+                    ev.consume();
+                } else if (ev.getCode() == KeyCode.DOWN && lvDropdownOpcoes != null && !dropdownItensFiltrados.isEmpty()) {
+                    lvDropdownOpcoes.requestFocus();
+                    if (lvDropdownOpcoes.getSelectionModel().getSelectedIndex() < 0) {
+                        lvDropdownOpcoes.getSelectionModel().select(0);
+                    }
+                    ev.consume();
+                }
+            });
+        }
+
+        if (tabPanePrincipal != null) {
+            tabPanePrincipal.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> fecharDropdownInline());
+        }
+
+        if (rootStackPane != null) {
+            rootStackPane.widthProperty().addListener((obs, o, n) -> fecharDropdownInline());
+            rootStackPane.heightProperty().addListener((obs, o, n) -> fecharDropdownInline());
+        }
+    }
+
+    @FXML
+    private void handleToggleDropdownCor() {
+        abrirDropdownInline(btnCorAtual, DropdownTipo.COR, corOpcoesLabels, indiceCorSelecionada);
+    }
+
+    @FXML
+    private void handleToggleDropdownSubcategoria() {
+        abrirDropdownInline(btnSubcategoriaAtual, DropdownTipo.SUBCATEGORIA, subcategoriaOpcoesLabels, indiceSubcategoriaSelecionada);
+    }
+
+    private void abrirDropdownInline(Button anchor, DropdownTipo tipo, List<String> opcoes, int selectedIdx) {
+        if (dropdownOverlay == null || dropdownBackdrop == null || lvDropdownOpcoes == null || rootStackPane == null || anchor == null) {
+            return;
+        }
+        if (dropdownAberto == tipo && dropdownOverlay.isVisible()) {
+            fecharDropdownInline();
+            return;
+        }
+
+        dropdownAberto = tipo;
+        dropdownTodosItens.clear();
+        for (int i = 0; i < opcoes.size(); i++) {
+            dropdownTodosItens.add(new DropdownItem(i, opcoes.get(i)));
+        }
+
+        boolean mostrarBusca = opcoes.size() > 5;
+        if (txtDropdownFiltro != null) {
+            txtDropdownFiltro.setVisible(mostrarBusca);
+            txtDropdownFiltro.setManaged(mostrarBusca);
+            txtDropdownFiltro.setPromptText(tipo == DropdownTipo.COR ? "Filtrar cor..." : "Filtrar subcategoria...");
+            txtDropdownFiltro.clear();
+        }
+        aplicarFiltroDropdownInline("");
+
+        double rootW = rootStackPane.getWidth() > 0 ? rootStackPane.getWidth() : 1080.0;
+        double rootH = rootStackPane.getHeight() > 0 ? rootStackPane.getHeight() : 800.0;
+        double anchorW = anchor.getWidth() > 0 ? anchor.getWidth() : 280.0;
+        double popupW = Math.max(260.0, Math.min(440.0, Math.max(anchorW, 300.0)));
+        double listH = Math.min(270.0, Math.max(46.0, opcoes.size() * 34.0 + 8.0));
+        double totalPopupH = listH + (mostrarBusca ? 54.0 : 18.0);
+
+        dropdownOverlay.setPrefWidth(popupW);
+        dropdownOverlay.setMaxWidth(popupW);
+        dropdownOverlay.setPrefHeight(totalPopupH);
+        dropdownOverlay.setMaxHeight(totalPopupH);
+        lvDropdownOpcoes.setPrefHeight(listH);
+        lvDropdownOpcoes.setMaxHeight(listH);
+
+        Bounds anchorScene = anchor.localToScene(anchor.getBoundsInLocal());
+        Bounds anchorInRoot = anchorScene != null ? rootStackPane.sceneToLocal(anchorScene) : null;
+        double popupX = 24.0;
+        double popupY = 180.0;
+        if (anchorInRoot != null) {
+            popupX = anchorInRoot.getMinX();
+            popupY = anchorInRoot.getMaxY() + 4.0;
+            if (popupX + popupW > rootW - 12.0) {
+                popupX = Math.max(12.0, rootW - popupW - 12.0);
+            }
+            if (popupY + totalPopupH > rootH - 12.0) {
+                popupY = Math.max(12.0, anchorInRoot.getMinY() - totalPopupH - 4.0);
+            }
+        }
+
+        dropdownOverlay.setTranslateX(popupX);
+        dropdownOverlay.setTranslateY(popupY);
+
+        dropdownBackdrop.setVisible(true);
+        dropdownBackdrop.setManaged(true);
+        dropdownOverlay.setVisible(true);
+        dropdownOverlay.setManaged(true);
+        dropdownBackdrop.toFront();
+        dropdownOverlay.toFront();
+
+        if (selectedIdx >= 0 && selectedIdx < dropdownItensFiltrados.size()) {
+            lvDropdownOpcoes.getSelectionModel().select(selectedIdx);
+            lvDropdownOpcoes.scrollTo(selectedIdx);
+        } else {
+            lvDropdownOpcoes.getSelectionModel().clearSelection();
+        }
+
+        Platform.runLater(() -> {
+            if (mostrarBusca && txtDropdownFiltro != null) {
+                txtDropdownFiltro.requestFocus();
+            } else {
+                lvDropdownOpcoes.requestFocus();
+            }
+        });
+    }
+
+    private void aplicarFiltroDropdownInline(String termo) {
+        String filtro = termo != null ? stripAccents(termo).toLowerCase().trim() : "";
+        dropdownItensFiltrados.clear();
+        for (DropdownItem item : dropdownTodosItens) {
+            if (filtro.isEmpty() || stripAccents(item.label()).toLowerCase().contains(filtro)) {
+                dropdownItensFiltrados.add(item);
+            }
+        }
+        if (lvDropdownOpcoes != null) {
+            if (!filtro.isEmpty() && !dropdownItensFiltrados.isEmpty()) {
+                lvDropdownOpcoes.getSelectionModel().select(0);
+            }
+            lvDropdownOpcoes.refresh();
+        }
+    }
+
+    private void confirmarItemDropdownInline(DropdownItem item) {
+        if (item == null) {
+            fecharDropdownInline();
+            return;
+        }
+        DropdownTipo tipo = this.dropdownAberto;
+        int idx = item.originalIndex();
+        fecharDropdownInline();
+
+        try {
+            if (tipo == DropdownTipo.COR) {
+                selecionarCorPorIndice(idx);
+            } else if (tipo == DropdownTipo.SUBCATEGORIA) {
+                selecionarSubcategoriaPorIndice(idx);
+            }
+        } catch (Throwable t) {
+            LOGGER.log(Level.SEVERE, "Erro ao aplicar seleção no dropdown inline (" + tipo + ", idx=" + idx + ").", t);
+        }
+    }
+
+    public void fecharDropdownInline() {
+        dropdownAberto = DropdownTipo.NENHUM;
+        if (dropdownOverlay != null) {
+            dropdownOverlay.setVisible(false);
+            dropdownOverlay.setManaged(false);
+        }
+        if (dropdownBackdrop != null) {
+            dropdownBackdrop.setVisible(false);
+            dropdownBackdrop.setManaged(false);
+        }
+    }
+
+    public boolean isDropdownInlineAberto() {
+        return dropdownOverlay != null && dropdownOverlay.isVisible();
+    }
+
+    public List<String> getCorOpcoesLabels() {
+        return new ArrayList<>(corOpcoesLabels);
+    }
+
+    public int getIndiceCorSelecionada() {
+        return indiceCorSelecionada;
+    }
+
+    public void selecionarCorPorIndice(int idx) {
+        if (corOpcoesLabels.isEmpty()) {
+            indiceCorSelecionada = 0;
+            atualizarTextoBotaoCor("Nenhuma Cor (Estoque Geral)");
+            selecionarCorAtiva(null);
+            return;
+        }
+        if (idx < 0 || idx >= corOpcoesLabels.size()) {
+            return;
+        }
+        this.indiceCorSelecionada = idx;
+        String label = corOpcoesLabels.get(idx);
+        atualizarTextoBotaoCor(label);
+
+        ProdutoCor escolhida = (idx > 0 && idx <= coresDoProduto.size())
+                ? coresDoProduto.get(idx - 1)
+                : null;
+        com.swstock.Launcher.logDiagnostico("Cor selecionada: idx=" + idx + " -> " + label);
+        selecionarCorAtiva(escolhida);
+    }
+
+    public void selecionarSubcategoriaPorIndice(int idx) {
+        if (subcategoriaOpcoesLabels.isEmpty()) {
+            indiceSubcategoriaSelecionada = 0;
+            atualizarTextoBotaoSubcategoria("Nenhuma Subcategoria (Estoque Geral)");
+            selecionarSubcategoriaAtiva(null);
+            return;
+        }
+        if (idx < 0 || idx >= subcategoriaOpcoesLabels.size()) {
+            return;
+        }
+        this.indiceSubcategoriaSelecionada = idx;
+        String label = subcategoriaOpcoesLabels.get(idx);
+        atualizarTextoBotaoSubcategoria(label);
+
+        ProdutoSubcategoria escolhida = (idx > 0 && idx <= subcategoriasDoProduto.size())
+                ? subcategoriasDoProduto.get(idx - 1)
+                : null;
+        com.swstock.Launcher.logDiagnostico("Subcategoria selecionada: idx=" + idx + " -> " + label);
+        selecionarSubcategoriaAtiva(escolhida);
+    }
+
+    private void atualizarTextoBotaoCor(String texto) {
+        String valor = (texto != null && !texto.isBlank()) ? texto : "Nenhuma Cor (Estoque Geral)";
+        if (lblCorAtualValor != null) {
+            lblCorAtualValor.setText(valor);
+        }
+        if (btnCorAtual != null) {
+            btnCorAtual.setText(valor);
+        }
+    }
+
+    private void atualizarTextoBotaoSubcategoria(String texto) {
+        String valor = (texto != null && !texto.isBlank()) ? texto : "Nenhuma Subcategoria (Estoque Geral)";
+        if (lblSubcategoriaAtualValor != null) {
+            lblSubcategoriaAtualValor.setText(valor);
+        }
+        if (btnSubcategoriaAtual != null) {
+            btnSubcategoriaAtual.setText(valor);
+        }
+    }
+
     private long lastKeyCorTime = 0;
     private String typedPrefixCor = "";
 
     private void configurarSeletorCores() {
-        if (cbCorAtual != null) {
-            cbCorAtual.setTooltip(new Tooltip("Selecione a cor ou pressione a letra inicial no teclado (ex: 'V' para alternar Verde/Vermelho)"));
-
-            cbCorAtual.getSelectionModel().selectedIndexProperty().addListener((obs, oldVal, newVal) -> {
-                if (isUpdatingProgrammatically || newVal == null) return;
-                int idx = newVal.intValue();
-                if (idx <= 0 || idx > coresDoProduto.size()) {
-                    selecionarCorAtiva(null);
-                } else {
-                    selecionarCorAtiva(coresDoProduto.get(idx - 1));
-                }
-            });
-
-            // Captura de teclas diretamente no ComboBox quando ele está com foco
-            cbCorAtual.addEventFilter(KeyEvent.KEY_PRESSED, this::handleKeyNavigationCor);
-
-            // Captura de teclas no popup ListView quando o dropdown está aberto
-            cbCorAtual.showingProperty().addListener((obs, wasShowing, isShowing) -> {
-                if (isShowing) {
-                    if (cbCorAtual.getSkin() instanceof ComboBoxListViewSkin<?> skin) {
-                        Node popupContent = skin.getPopupContent();
-                        if (popupContent instanceof ListView<?> lv) {
-                            if (lv.getProperties().get("swstock_key_filter_cor") == null) {
-                                lv.getProperties().put("swstock_key_filter_cor", Boolean.TRUE);
-                                lv.addEventFilter(KeyEvent.KEY_PRESSED, this::handleKeyNavigationCor);
-                            }
-                        }
-                    }
-                }
-            });
+        if (btnCorAtual != null) {
+            btnCorAtual.addEventFilter(KeyEvent.KEY_PRESSED, this::handleKeyNavigationCor);
         }
 
         // Captura global no modal: permite pressionar 'v' (ou outra letra) para alternar cores
         // sempre que o usuário não estiver digitando dentro de um campo de texto (TextField/TextArea)
         if (tabPanePrincipal != null) {
             tabPanePrincipal.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+                if (isDropdownInlineAberto()) {
+                    return;
+                }
                 Node focusOwner = tabPanePrincipal.getScene() != null ? tabPanePrincipal.getScene().getFocusOwner() : null;
                 if (focusOwner instanceof TextInputControl) {
                     return; // Não interceptar digitação nos campos de texto
                 }
 
-                if (!coresDoProduto.isEmpty() && cbCorAtual != null && cbCorAtual.getItems().size() > 1) {
+                if (!coresDoProduto.isEmpty() && corOpcoesLabels.size() > 1) {
                     if (event.getCode().isLetterKey() || (event.getText() != null && !event.getText().isEmpty() && Character.isLetter(event.getText().charAt(0)))) {
                         handleKeyNavigationCor(event);
                     }
@@ -363,22 +671,7 @@ public class ProductDetailController {
     }
 
     private void configurarSeletorSubcategorias() {
-        if (cbSubcategoriaAtual != null) {
-            cbSubcategoriaAtual.setTooltip(new Tooltip("Selecione a subcategoria do produto para alterar seu estoque"));
-
-            cbSubcategoriaAtual.getSelectionModel().selectedIndexProperty().addListener((obs, oldVal, newVal) -> {
-                if (isUpdatingProgrammatically || newVal == null) return;
-                int idx = newVal.intValue();
-                if (idx <= 0 || idx > subcategoriasDoProduto.size()) {
-                    selecionarSubcategoriaAtiva(null);
-                } else {
-                    selecionarSubcategoriaAtiva(subcategoriasDoProduto.get(idx - 1));
-                }
-            });
-        }
-
         if (chkPossuiSubcategorias != null) {
-            chkPossuiSubcategorias.setTooltip(new Tooltip("Marque se o produto trabalha com subcategorias. O estoque geral fica travado e só altera por subcategoria."));
             chkPossuiSubcategorias.selectedProperty().addListener((obs, oldVal, newVal) -> {
                 if (!isUpdatingProgrammatically) {
                     atualizarEstadoTravaQuantidade();
@@ -392,24 +685,12 @@ public class ProductDetailController {
             return;
         }
 
-        if (cbCorAtual == null) return;
-        ObservableList<String> items = cbCorAtual.getItems();
-        if (items == null || items.size() <= 1) return;
+        if (corOpcoesLabels.size() <= 1) return;
 
-        int currentIndex = cbCorAtual.getSelectionModel().getSelectedIndex();
-        int targetIndex = calcularProximoIndiceCor(items, currentIndex, event.getText(), event.getCode(), System.currentTimeMillis());
+        int targetIndex = calcularProximoIndiceCor(corOpcoesLabels, indiceCorSelecionada, event.getText(), event.getCode(), System.currentTimeMillis());
 
         if (targetIndex != -1) {
-            cbCorAtual.getSelectionModel().select(targetIndex);
-
-            // Se o popup estiver aberto, sincroniza também a ListView
-            if (cbCorAtual.getSkin() instanceof ComboBoxListViewSkin<?> skin) {
-                Node popup = skin.getPopupContent();
-                if (popup instanceof ListView<?> lv) {
-                    lv.getSelectionModel().select(targetIndex);
-                    lv.scrollTo(targetIndex);
-                }
-            }
+            selecionarCorPorIndice(targetIndex);
             event.consume();
         }
     }
@@ -757,7 +1038,7 @@ public class ProductDetailController {
             txtUrlImagem.setText(produto.getUrlImagem());
             txtDescricaoBreve.setText(produto.getDescricaoBreve());
 
-            carregarImagem(produto.getUrlImagem());
+            fecharDropdownInline();
             atualizarStatusSincronizado();
             carregarHistorico();
             carregarCoresProduto();
@@ -773,7 +1054,7 @@ public class ProductDetailController {
     }
 
     public void carregarCoresProduto() {
-        if (cbCorAtual == null) return;
+        fecharDropdownInline();
         isUpdatingProgrammatically = true;
         coresDoProduto.clear();
         List<String> items = new ArrayList<>();
@@ -791,19 +1072,20 @@ public class ProductDetailController {
             }
         }
 
-        cbCorAtual.setItems(FXCollections.observableArrayList(items));
+        corOpcoesLabels.setAll(items);
 
         if (corAtiva != null) {
             int idx = -1;
             for (int i = 0; i < coresDoProduto.size(); i++) {
-                if (coresDoProduto.get(i).getId().equals(corAtiva.getId())) {
+                if (java.util.Objects.equals(coresDoProduto.get(i).getId(), corAtiva.getId())) {
                     idx = i + 1;
                     corAtiva = coresDoProduto.get(i);
                     break;
                 }
             }
             if (idx > 0) {
-                cbCorAtual.getSelectionModel().select(idx);
+                indiceCorSelecionada = idx;
+                atualizarTextoBotaoCor(corOpcoesLabels.get(idx));
                 this.estoqueInicialCor = corAtiva.getQuantidade();
                 if (lblQuantidadeDesc != null) {
                     if (subcategoriaAtiva != null) {
@@ -817,7 +1099,8 @@ public class ProductDetailController {
                 atualizarFeedbackDelta(corAtiva.getQuantidade());
             } else {
                 corAtiva = null;
-                cbCorAtual.getSelectionModel().select(0);
+                indiceCorSelecionada = 0;
+                atualizarTextoBotaoCor(corOpcoesLabels.get(0));
                 if (!coresDoProduto.isEmpty()) {
                     int totalCores = coresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum();
                     setQuantidadeDisplay(totalCores);
@@ -831,7 +1114,8 @@ public class ProductDetailController {
                 }
             }
         } else {
-            cbCorAtual.getSelectionModel().select(0);
+            indiceCorSelecionada = 0;
+            atualizarTextoBotaoCor(corOpcoesLabels.get(0));
             if (!coresDoProduto.isEmpty()) {
                 int totalCores = coresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum();
                 setQuantidadeDisplay(totalCores);
@@ -934,7 +1218,7 @@ public class ProductDetailController {
     }
 
     public void carregarSubcategoriasProduto() {
-        if (cbSubcategoriaAtual == null) return;
+        fecharDropdownInline();
         isUpdatingProgrammatically = true;
         subcategoriasDoProduto.clear();
         List<String> items = new ArrayList<>();
@@ -952,7 +1236,7 @@ public class ProductDetailController {
             }
         }
 
-        cbSubcategoriaAtual.setItems(FXCollections.observableArrayList(items));
+        subcategoriaOpcoesLabels.setAll(items);
 
         if (chkPossuiSubcategorias != null && produto != null) {
             if (Boolean.TRUE.equals(produto.isTemSubcategorias()) || (!subcategoriasDoProduto.isEmpty() && produto.isTemSubcategorias() == null)) {
@@ -984,14 +1268,15 @@ public class ProductDetailController {
         if (subcategoriaAtiva != null) {
             int idx = -1;
             for (int i = 0; i < subcategoriasDoProduto.size(); i++) {
-                if (subcategoriasDoProduto.get(i).getId().equals(subcategoriaAtiva.getId())) {
+                if (java.util.Objects.equals(subcategoriasDoProduto.get(i).getId(), subcategoriaAtiva.getId())) {
                     idx = i + 1;
                     subcategoriaAtiva = subcategoriasDoProduto.get(i);
                     break;
                 }
             }
             if (idx > 0) {
-                cbSubcategoriaAtual.getSelectionModel().select(idx);
+                indiceSubcategoriaSelecionada = idx;
+                atualizarTextoBotaoSubcategoria(subcategoriaOpcoesLabels.get(idx));
                 this.estoqueInicialSubcategoria = subcategoriaAtiva.getQuantidade();
                 if (corAtiva != null) {
                     if (lblQuantidadeDesc != null) {
@@ -1013,7 +1298,8 @@ public class ProductDetailController {
                 }
             } else {
                 subcategoriaAtiva = null;
-                cbSubcategoriaAtual.getSelectionModel().select(0);
+                indiceSubcategoriaSelecionada = 0;
+                atualizarTextoBotaoSubcategoria(subcategoriaOpcoesLabels.get(0));
                 if (corAtiva == null) {
                     if (!coresDoProduto.isEmpty()) {
                         int totalCores = coresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum();
@@ -1032,7 +1318,8 @@ public class ProductDetailController {
                 }
             }
         } else {
-            cbSubcategoriaAtual.getSelectionModel().select(0);
+            indiceSubcategoriaSelecionada = 0;
+            atualizarTextoBotaoSubcategoria(subcategoriaOpcoesLabels.get(0));
             if (corAtiva == null) {
                 if (!coresDoProduto.isEmpty()) {
                     int totalCores = coresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum();
@@ -1070,7 +1357,6 @@ public class ProductDetailController {
             // nenhuma alteração de quantidade é permitida sem selecionar a cor específica.
             if (txtQuantidade != null) {
                 txtQuantidade.setDisable(true);
-                txtQuantidade.setTooltip(new Tooltip("Este produto possui variações de cor cadastradas. Selecione uma cor específica no menu acima para alterar seu estoque."));
             }
             if (btnIncrement != null) btnIncrement.setDisable(true);
             if (btnDecrement != null) btnDecrement.setDisable(true);
@@ -1086,7 +1372,6 @@ public class ProductDetailController {
             // TRAVADO: Produto marcado com subcategorias, mas nenhuma subcategoria específica está selecionada
             if (txtQuantidade != null) {
                 txtQuantidade.setDisable(true);
-                txtQuantidade.setTooltip(new Tooltip("Este produto está marcado com subcategorias. O estoque geral fica travado e só pode ser alterado selecionando uma subcategoria específica."));
             }
             if (btnIncrement != null) btnIncrement.setDisable(true);
             if (btnDecrement != null) btnDecrement.setDisable(true);
@@ -1098,7 +1383,6 @@ public class ProductDetailController {
             // LIBERADO: Produto sem cores/subcategorias OU com variação específica selecionada
             if (txtQuantidade != null) {
                 txtQuantidade.setDisable(false);
-                txtQuantidade.setTooltip(null);
             }
             if (btnIncrement != null) btnIncrement.setDisable(false);
             if (btnDecrement != null) btnDecrement.setDisable(false);
@@ -1176,6 +1460,7 @@ public class ProductDetailController {
             return;
         }
 
+        fecharDropdownInline();
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/com/swstock/view/ProductColorsModal.fxml"));
             Parent root = loader.load();
@@ -1184,7 +1469,7 @@ public class ProductDetailController {
             Stage colorStage = new Stage();
             com.swstock.MainApp.applyAppIcon(colorStage);
             colorStage.setTitle("Cores do Produto: " + produto.getNome());
-            colorStage.initModality(Modality.APPLICATION_MODAL);
+            colorStage.initModality(Modality.WINDOW_MODAL);
             colorStage.initOwner(tabPanePrincipal.getScene().getWindow());
             colorStage.setScene(new Scene(root));
 
@@ -1194,10 +1479,7 @@ public class ProductDetailController {
             controller.setProduto(produto);
             controller.configurarAtalhosTeclado(root);
 
-            controller.setOnCorSelecionadaCallback(cor -> {
-                this.corAtiva = cor;
-                carregarCoresProduto();
-            });
+            controller.setOnCorSelecionadaCallback(cor -> this.corAtiva = cor);
 
             controller.setOnModificacaoCallback(() -> {
                 carregarCoresProduto();
@@ -1894,6 +2176,7 @@ public class ProductDetailController {
 
     @FXML
     private void handleFechar() {
+        fecharDropdownInline();
         if (produto != null) {
             produto.setQuantidade(this.estoqueInicialProduto);
         }
@@ -1968,7 +2251,7 @@ public class ProductDetailController {
     }
 
     private void baixarImagemComHttpClient(String url) {
-        new Thread(() -> {
+        Thread th = new Thread(() -> {
             try {
                 java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
                         .connectTimeout(java.time.Duration.ofSeconds(6))
@@ -2003,7 +2286,9 @@ public class ProductDetailController {
             } catch (Exception e) {
                 javafx.application.Platform.runLater(this::exibirErroImagem);
             }
-        }).start();
+        }, "SWStock-ImageLoader");
+        th.setDaemon(true);
+        th.start();
     }
 
     private void exibirErroImagem() {

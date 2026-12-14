@@ -146,12 +146,12 @@ public class LoginController {
         SessionManager.getInstance().setResponsavelAtual(operador);
         SessionManager.getInstance().setLoginRealizado(true);
 
-        if (loginStage != null) {
-            loginStage.close();
-        }
-
         if (onLoginSucesso != null) {
             onLoginSucesso.run();
+        }
+
+        if (loginStage != null) {
+            loginStage.close();
         }
     }
 
@@ -161,6 +161,8 @@ public class LoginController {
         if (loginStage != null) {
             loginStage.close();
         }
+        com.swstock.database.DatabaseManager.getInstance().close();
         Platform.exit();
+        System.exit(0);
     }
 }

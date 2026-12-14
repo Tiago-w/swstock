@@ -7,14 +7,16 @@
 <?import javafx.scene.layout.*?>
 <?import javafx.scene.shape.SVGPath?>
 
-<VBox prefHeight="800.0" prefWidth="1080.0"
-      minWidth="920.0" minHeight="680.0"
-      stylesheets="@../css/styles.css"
-      styleClass="product-modal-root"
-      xmlns="http://javafx.com/javafx/23"
-      xmlns:fx="http://javafx.com/fxml/1"
-      fx:controller="com.swstock.controller.ProductDetailController">
-
+<StackPane fx:id="rootStackPane"
+           prefHeight="800.0" prefWidth="1080.0"
+           minWidth="920.0" minHeight="680.0"
+           stylesheets="@../css/styles.css"
+           styleClass="product-modal-root"
+           xmlns="http://javafx.com/javafx/23"
+           xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="com.swstock.controller.ProductDetailController">
+    <children>
+    <VBox maxWidth="Infinity" maxHeight="Infinity">
     <children>
         <!-- Cabeçalho Executivo SWStock (mesmo padrão da Tela de Login, Responsáveis e Bases) -->
         <HBox alignment="CENTER_LEFT" spacing="14.0" styleClass="product-modal-header">
@@ -107,8 +109,22 @@
                                                                 <HBox alignment="CENTER_LEFT" spacing="8.0">
                                                                     <children>
                                                                         <Label text="COR ATUAL:" styleClass="login-field-label" />
-                                                                        <ComboBox fx:id="cbCorAtual" maxWidth="Infinity" HBox.hgrow="ALWAYS"
-                                                                                  styleClass="modal-compact-combo" />
+                                                                        <Button fx:id="btnCorAtual" onAction="#handleToggleDropdownCor"
+                                                                                maxWidth="Infinity" HBox.hgrow="ALWAYS"
+                                                                                styleClass="inline-dropdown-trigger" alignment="CENTER_LEFT"
+                                                                                contentDisplay="GRAPHIC_ONLY" text="Nenhuma Cor (Estoque Geral)">
+                                                                            <graphic>
+                                                                                <HBox fx:id="boxCorAtualTrigger" alignment="CENTER_LEFT" spacing="8.0">
+                                                                                    <children>
+                                                                                        <Label fx:id="lblCorAtualValor" text="Nenhuma Cor (Estoque Geral)"
+                                                                                               styleClass="inline-dropdown-value" HBox.hgrow="ALWAYS" maxWidth="Infinity" />
+                                                                                        <Group>
+                                                                                            <SVGPath content="M7 10l5 5 5-5z" fill="#475569" scaleX="0.9" scaleY="0.9" />
+                                                                                        </Group>
+                                                                                    </children>
+                                                                                </HBox>
+                                                                            </graphic>
+                                                                        </Button>
                                                                     </children>
                                                                 </HBox>
                                                                 <HBox alignment="CENTER_LEFT" spacing="8.0">
@@ -130,8 +146,22 @@
                                                                 <HBox alignment="CENTER_LEFT" spacing="8.0">
                                                                     <children>
                                                                         <Label text="SUBCAT.:" styleClass="login-field-label" />
-                                                                        <ComboBox fx:id="cbSubcategoriaAtual" maxWidth="Infinity" HBox.hgrow="ALWAYS"
-                                                                                  styleClass="modal-compact-combo" />
+                                                                        <Button fx:id="btnSubcategoriaAtual" onAction="#handleToggleDropdownSubcategoria"
+                                                                                maxWidth="Infinity" HBox.hgrow="ALWAYS"
+                                                                                styleClass="inline-dropdown-trigger" alignment="CENTER_LEFT"
+                                                                                contentDisplay="GRAPHIC_ONLY" text="Nenhuma Subcategoria (Estoque Geral)">
+                                                                            <graphic>
+                                                                                <HBox fx:id="boxSubcategoriaAtualTrigger" alignment="CENTER_LEFT" spacing="8.0">
+                                                                                    <children>
+                                                                                        <Label fx:id="lblSubcategoriaAtualValor" text="Nenhuma Subcategoria (Estoque Geral)"
+                                                                                               styleClass="inline-dropdown-value" HBox.hgrow="ALWAYS" maxWidth="Infinity" />
+                                                                                        <Group>
+                                                                                            <SVGPath content="M7 10l5 5 5-5z" fill="#475569" scaleX="0.9" scaleY="0.9" />
+                                                                                        </Group>
+                                                                                    </children>
+                                                                                </HBox>
+                                                                            </graphic>
+                                                                        </Button>
                                                                     </children>
                                                                 </HBox>
                                                                 <HBox alignment="CENTER_LEFT" spacing="8.0">
@@ -425,7 +455,7 @@
                         <Button fx:id="btnExcluirProduto" onAction="#handleExcluirProduto"
                                 styleClass="btn-modal-danger" text="Excluir Produto" />
                         <Region HBox.hgrow="ALWAYS" />
-                        <Button onAction="#handleFechar" cancelButton="true" styleClass="switch-btn-cancel" text="Cancelar / Fechar" />
+                        <Button onAction="#handleFechar" styleClass="switch-btn-cancel" text="Cancelar / Fechar" />
                         <Button fx:id="btnSalvar" onAction="#handleSalvarAlteracoes" disable="true"
                                 graphicTextGap="8.0" styleClass="switch-btn-confirm" text="Salvar Alterações">
                             <graphic>
@@ -441,4 +471,20 @@
             </children>
         </VBox>
     </children>
-</VBox>
+    </VBox>
+
+    <!-- Camada transparente para fechar o seletor inline ao clicar fora (zero PopupWindow nativo) -->
+    <Pane fx:id="dropdownBackdrop" visible="false" managed="false"
+          style="-fx-background-color: transparent;" />
+
+    <!-- Menu suspenso 100% em cena para seleção segura de Cor / Subcategoria no Windows e Linux -->
+    <VBox fx:id="dropdownOverlay" visible="false" managed="false"
+          StackPane.alignment="TOP_LEFT" spacing="6.0" styleClass="inline-dropdown-popup">
+        <children>
+            <TextField fx:id="txtDropdownFiltro" promptText="Digite para filtrar..."
+                       styleClass="inline-dropdown-search" />
+            <ListView fx:id="lvDropdownOpcoes" styleClass="inline-dropdown-list" />
+        </children>
+    </VBox>
+    </children>
+</StackPane>
