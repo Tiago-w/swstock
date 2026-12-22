@@ -4,7 +4,7 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<VBox prefHeight="580.0" prefWidth="680.0"
+<VBox prefHeight="600.0" prefWidth="760.0"
       stylesheets="@../css/styles.css"
       style="-fx-background-color: #F8FAFC;"
       xmlns="http://javafx.com/javafx/23"
@@ -31,15 +31,28 @@
             </children>
         </HBox>
 
-        <VBox spacing="14.0" VBox.vgrow="ALWAYS" style="-fx-padding: 18px 20px;">
+        <VBox spacing="12.0" VBox.vgrow="ALWAYS" style="-fx-padding: 16px 20px;">
             <children>
                 <!-- Formulário para Adicionar Nova Cor -->
                 <VBox spacing="8.0" style="-fx-background-color: #FFFFFF; -fx-border-color: #E2E8F0; -fx-border-radius: 8px; -fx-background-radius: 8px; -fx-padding: 14px 16px;">
                     <children>
-                        <Label text="Adicionar Nova Cor / Variação:"
-                               style="-fx-font-weight: bold; -fx-font-size: 12px; -fx-text-fill: #1E293B;" />
                         <HBox alignment="CENTER_LEFT" spacing="10.0">
                             <children>
+                                <Label text="Adicionar Nova Cor / Variação:"
+                                       style="-fx-font-weight: bold; -fx-font-size: 12px; -fx-text-fill: #1E293B;" />
+                                <Region HBox.hgrow="ALWAYS" />
+                                <HBox fx:id="boxFiltroSubcategoria" alignment="CENTER_RIGHT" spacing="6.0" visible="false" managed="false">
+                                    <children>
+                                        <Label text="Filtrar tabela:" style="-fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: #64748B;" />
+                                        <ComboBox fx:id="cbFiltroSubcategoria" prefWidth="185.0" style="-fx-font-size: 11px;" />
+                                    </children>
+                                </HBox>
+                            </children>
+                        </HBox>
+                        <HBox alignment="CENTER_LEFT" spacing="10.0">
+                            <children>
+                                <ComboBox fx:id="cbSubcategoriaCor" prefWidth="185.0" promptText="Subcategoria..."
+                                          visible="false" managed="false" />
                                 <TextField fx:id="txtNomeCor" promptText="Nome da cor (ex: Azul, Vermelho, Preto Fosco...)"
                                            styleClass="search-field" HBox.hgrow="ALWAYS" />
                                 <VBox alignment="CENTER_LEFT" spacing="2.0">
@@ -58,10 +71,11 @@
                 <!-- Tabela de Cores Cadastradas -->
                 <TableView fx:id="tblCores" VBox.vgrow="ALWAYS">
                     <columns>
-                        <TableColumn fx:id="colNomeCor" id="colNomeCor" prefWidth="220.0" text="NOME DA COR" />
-                        <TableColumn fx:id="colQtdCor" id="colQtdCor" prefWidth="110.0" text="ESTOQUE" style="-fx-alignment: CENTER;" />
-                        <TableColumn fx:id="colStatusCor" id="colStatusCor" prefWidth="120.0" text="STATUS" style="-fx-alignment: CENTER;" />
-                        <TableColumn fx:id="colAcoesCor" id="colAcoesCor" prefWidth="160.0" text="AÇÕES" style="-fx-alignment: CENTER;" />
+                        <TableColumn fx:id="colNomeCor" id="colNomeCor" prefWidth="200.0" text="NOME DA COR" />
+                        <TableColumn fx:id="colSubcategoriaCor" id="colSubcategoriaCor" prefWidth="155.0" text="SUBCATEGORIA" style="-fx-alignment: CENTER;" />
+                        <TableColumn fx:id="colQtdCor" id="colQtdCor" prefWidth="95.0" text="ESTOQUE" style="-fx-alignment: CENTER;" />
+                        <TableColumn fx:id="colStatusCor" id="colStatusCor" prefWidth="115.0" text="STATUS" style="-fx-alignment: CENTER;" />
+                        <TableColumn fx:id="colAcoesCor" id="colAcoesCor" prefWidth="150.0" text="AÇÕES" style="-fx-alignment: CENTER;" />
                     </columns>
                     <columnResizePolicy>
                         <TableView fx:constant="UNCONSTRAINED_RESIZE_POLICY" />
@@ -69,7 +83,7 @@
                     <placeholder>
                         <VBox alignment="CENTER" spacing="6.0" style="-fx-padding: 24px;">
                             <children>
-                                <Label text="Nenhuma cor cadastrada para este produto."
+                                <Label text="Nenhuma cor cadastrada para a seleção atual."
                                        style="-fx-font-weight: bold; -fx-font-size: 12px; -fx-text-fill: #64748B;" />
                                 <Label text="Digite o nome da cor acima para criar ramificações de estoque."
                                        style="-fx-font-size: 11px; -fx-text-fill: #94A3B8;" />
@@ -78,18 +92,36 @@
                     </placeholder>
                 </TableView>
 
-                <!-- Resumo e Ações de Rodapé -->
-                <HBox alignment="CENTER_LEFT" spacing="12.0"
-                      style="-fx-background-color: #FFFFFF; -fx-border-color: #E2E8F0; -fx-border-radius: 6px; -fx-background-radius: 6px; -fx-padding: 10px 14px;">
+                <!-- Seletor Rápido de Quem Editou posicionado LOGO ACIMA dos botões de ação -->
+                <VBox spacing="8.0"
+                      style="-fx-background-color: #FFFFFF; -fx-border-color: #E2E8F0; -fx-border-radius: 8px; -fx-background-radius: 8px; -fx-padding: 10px 14px;">
                     <children>
-                        <Label fx:id="lblTotalEstoqueSoma" text="Total acumulado em cores: 0 un."
-                               style="-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #1E293B;" />
-                        <Region HBox.hgrow="ALWAYS" />
-                        <Button fx:id="btnDefinirAtiva" onAction="#handleDefinirAtiva"
-                                text="Selecionar como Cor Atual" styleClass="btn-secondary" style="-fx-font-size: 11px;" />
-                        <Button onAction="#handleFechar" text="Concluir" styleClass="btn-primary" style="-fx-font-size: 11px;" />
+                        <VBox fx:id="boxQuickOperator" alignment="CENTER_RIGHT" spacing="6.0" styleClass="quick-operator-strip-pending">
+                            <children>
+                                <HBox alignment="CENTER_RIGHT" spacing="8.0">
+                                    <children>
+                                        <Label text="QUEM REALIZOU A ALTERAÇÃO? *" styleClass="login-field-label" />
+                                        <Label fx:id="lblStatusResponsavelCor" text="Selecione quem editou"
+                                               styleClass="operator-lock-pill-pending" />
+                                    </children>
+                                </HBox>
+                                <FlowPane fx:id="flowOperadoresRapidos" hgap="8.0" vgap="6.0"
+                                          alignment="CENTER_RIGHT" prefWrapLength="640.0" />
+                            </children>
+                        </VBox>
+
+                        <HBox alignment="CENTER_LEFT" spacing="12.0">
+                            <children>
+                                <Label fx:id="lblTotalEstoqueSoma" text="Total acumulado em cores: 0 un."
+                                       style="-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #1E293B;" />
+                                <Region HBox.hgrow="ALWAYS" />
+                                <Button fx:id="btnDefinirAtiva" onAction="#handleDefinirAtiva"
+                                        text="Selecionar como Cor Atual" styleClass="btn-secondary" style="-fx-font-size: 11px;" />
+                                <Button onAction="#handleFechar" text="Concluir" styleClass="btn-primary" style="-fx-font-size: 11px;" />
+                            </children>
+                        </HBox>
                     </children>
-                </HBox>
+                </VBox>
             </children>
         </VBox>
     </children>

@@ -3,6 +3,7 @@ package com.swstock;
 import com.swstock.database.DatabaseManager;
 import com.swstock.database.ProdutoCorDAO;
 import com.swstock.database.ProdutoDAO;
+import com.swstock.database.ProdutoSubcategoriaDAO;
 import com.swstock.model.Produto;
 import com.swstock.model.ProdutoCor;
 import com.swstock.controller.ProductColorsController;
@@ -69,6 +70,50 @@ public class ProdutoCorDAOTest {
         assertEquals("VERMELHO", cores.get(1).getNomeCor());
         assertEquals(5, cores.get(1).getQuantidade());
     }
+
+        @Test
+        void testCoresFicamVinculadasAsSubcategoriasCorretas() throws SQLException {
+        Produto p = new Produto("Produto com variações", "Grupo A", 20.0, 25.0, "SKU-MULTI-01", "Estante A1", 0, null, null);
+        produtoDAO.upsert(p);
+        ProdutoSubcategoriaDAO subcategoriaDAO = new ProdutoSubcategoriaDAO(dbManager);
+        assertTrue(subcategoriaDAO.addSubcategoria(p.getId(), "PEQUENO", 0));
+        assertTrue(subcategoriaDAO.addSubcategoria(p.getId(), "GRANDE", 0));
+        var subcategorias = subcategoriaDAO.findByProdutoId(p.getId());
+        var pequeno = subcategorias.stream().filter(s -> s.getNomeSubcategoria().equals("PEQUENO")).findFirst().orElseThrow();
+        var grande = subcategorias.stream().filter(s -> s.getNomeSubcategoria().equals("GRANDE")).findFirst().orElseThrow();
+
+        assertTrue(produtoCorDAO.addCor(p.getId(), pequeno.getId(), "Azul", 3, "Teste"));
+        assertTrue(produtoCorDAO.addCor(p.getId(), grande.getId(), "Azul", 7, "Teste"));
+
+        List<ProdutoCor> cores = produtoCorDAO.findByProdutoId(p.getId());
+        assertEquals(2, cores.size());
+        assertTrue(cores.stream().anyMatch(c -> c.getSubcategoriaId().equals(pequeno.getId())
+            && c.getNomeSubcategoria().equals("PEQUENO") && c.getQuantidade() == 3));
+        assertTrue(cores.stream().anyMatch(c -> c.getSubcategoriaId().equals(grande.getId())
+            && c.getNomeSubcategoria().equals("GRANDE") && c.getQuantidade() == 7));
+        assertEquals(3, subcategoriaDAO.findById(pequeno.getId()).getQuantidade());
+        assertEquals(7, subcategoriaDAO.findById(grande.getId()).getQuantidade());
+        assertEquals(10, produtoDAO.findById(p.getId()).getQuantidade());
+        }
+
+        @Test
+        void testImpedeVincularCorASubcategoriaDeOutroProduto() throws SQLException {
+        Produto primeiro = new Produto("Produto primeiro", "Grupo A", 20.0, 25.0, "SKU-VALID-01", "Estante A1", 0, null, null);
+        Produto segundo = new Produto("Produto segundo", "Grupo B", 20.0, 25.0, "SKU-VALID-02", "Estante B1", 0, null, null);
+        produtoDAO.upsert(primeiro);
+        produtoDAO.upsert(segundo);
+        ProdutoSubcategoriaDAO subcategoriaDAO = new ProdutoSubcategoriaDAO(dbManager);
+        assertTrue(subcategoriaDAO.addSubcategoria(segundo.getId(), "OUTRA", 0));
+        int subcategoriaOutroProduto = subcategoriaDAO.findByProdutoId(segundo.getId()).get(0).getId();
+
+        assertThrows(SQLException.class,
+            () -> produtoCorDAO.addCor(primeiro.getId(), subcategoriaOutroProduto, "Azul", 1, "Teste"));
+        assertTrue(produtoCorDAO.addCor(primeiro.getId(), "Azul", 1, "Teste"));
+        int corId = produtoCorDAO.findByProdutoId(primeiro.getId()).get(0).getId();
+        assertThrows(SQLException.class,
+            () -> produtoCorDAO.updateSubcategoriaCor(corId, subcategoriaOutroProduto, "Teste"));
+        assertNull(produtoCorDAO.findById(corId).getSubcategoriaId());
+        }
 
     @Test
     void testAtualizarQuantidadeCor() throws SQLException {

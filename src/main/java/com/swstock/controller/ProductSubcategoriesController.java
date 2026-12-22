@@ -1,22 +1,29 @@
 package com.swstock.controller;
 
+import com.swstock.database.FuncionarioDAO;
+import com.swstock.database.ProdutoCorDAO;
 import com.swstock.database.ProdutoDAO;
 import com.swstock.database.ProdutoSubcategoriaDAO;
 import com.swstock.model.Produto;
 import com.swstock.model.ProdutoSubcategoria;
 import com.swstock.util.DialogHelper;
+import com.swstock.util.StockThresholdManager;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 
 import java.sql.SQLException;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -45,13 +52,20 @@ public class ProductSubcategoriesController {
 
     @FXML private Label lblTotalEstoqueSoma;
     @FXML private Button btnDefinirAtiva;
+    @FXML private VBox boxQuickOperator;
+    @FXML private FlowPane flowOperadoresRapidos;
+    @FXML private Label lblStatusResponsavelSub;
 
     private Produto produto;
     private ProdutoSubcategoriaDAO produtoSubcategoriaDAO;
+    private ProdutoCorDAO produtoCorDAO;
     private ProdutoDAO produtoDAO;
     private Stage stage;
     private Consumer<ProdutoSubcategoria> onSubcategoriaSelecionadaCallback;
     private Runnable onModificacaoCallback;
+    private final ToggleGroup toggleGroupOperadores = new ToggleGroup();
+    private String responsavelSelecionado = null;
+    private final Set<Integer> subIdsComCores = new HashSet<>();
 
     private final ObservableList<ProdutoSubcategoria> subcategoriasList = FXCollections.observableArrayList();
 
@@ -66,7 +80,92 @@ public class ProductSubcategoriesController {
         }
 
         configurarBadgeResponsavel();
+        configurarSeletorOperadoresRapidos();
         configurarTabela();
+    }
+
+    private void configurarSeletorOperadoresRapidos() {
+        toggleGroupOperadores.selectedToggleProperty().addListener((obs, o, n) -> {
+            if (n instanceof ToggleButton tb && tb.getUserData() instanceof String nomeOp && !nomeOp.isBlank()) {
+                this.responsavelSelecionado = nomeOp.trim();
+            } else {
+                this.responsavelSelecionado = null;
+            }
+            atualizarVisualOperadorRapido();
+        });
+        carregarOperadoresRapidos();
+    }
+
+    public void carregarOperadoresRapidos() {
+        if (flowOperadoresRapidos == null) return;
+        String anterior = this.responsavelSelecionado;
+        flowOperadoresRapidos.getChildren().clear();
+        toggleGroupOperadores.getToggles().clear();
+
+        com.swstock.database.DatabaseManager dbManager = (produtoSubcategoriaDAO != null && produtoSubcategoriaDAO.getDatabaseManager() != null)
+                ? produtoSubcategoriaDAO.getDatabaseManager()
+                : (produtoDAO != null && produtoDAO.getDatabaseManager() != null ? produtoDAO.getDatabaseManager() : null);
+        FuncionarioDAO fdao = dbManager != null ? new FuncionarioDAO(dbManager) : new FuncionarioDAO();
+        for (String op : DialogHelper.listarOperadoresFormatados(fdao)) {
+            ToggleButton chip = new ToggleButton(op);
+            chip.setUserData(op);
+            chip.setToggleGroup(toggleGroupOperadores);
+            chip.getStyleClass().add("quick-operator-chip");
+            chip.setFocusTraversable(false);
+            flowOperadoresRapidos.getChildren().add(chip);
+        }
+        if (anterior != null) {
+            selecionarOperadorRapido(anterior);
+        } else {
+            atualizarVisualOperadorRapido();
+        }
+    }
+
+    public void selecionarOperadorRapido(String operador) {
+        if (operador == null || operador.isBlank()) {
+            toggleGroupOperadores.selectToggle(null);
+            this.responsavelSelecionado = null;
+            atualizarVisualOperadorRapido();
+            return;
+        }
+        String alvo = operador.trim();
+        for (Toggle t : toggleGroupOperadores.getToggles()) {
+            if (t instanceof ToggleButton tb && alvo.equalsIgnoreCase(String.valueOf(tb.getUserData()))) {
+                toggleGroupOperadores.selectToggle(tb);
+                return;
+            }
+        }
+    }
+
+    private void atualizarVisualOperadorRapido() {
+        boolean sel = responsavelSelecionado != null && !responsavelSelecionado.isBlank();
+        if (boxQuickOperator != null) {
+            boxQuickOperator.getStyleClass().removeAll("quick-operator-strip-pending", "quick-operator-strip-selected");
+            boxQuickOperator.getStyleClass().add(sel ? "quick-operator-strip-selected" : "quick-operator-strip-pending");
+        }
+        if (lblStatusResponsavelSub != null) {
+            lblStatusResponsavelSub.getStyleClass().removeAll("operator-lock-pill-pending", "operator-lock-pill-ok");
+            lblStatusResponsavelSub.getStyleClass().add(sel ? "operator-lock-pill-ok" : "operator-lock-pill-pending");
+            lblStatusResponsavelSub.setText(sel ? "✓ " + responsavelSelecionado : "Selecione quem editou");
+        }
+    }
+
+    private Optional<String> obterResponsavelParaAlteracao(String titulo, String header) {
+        if (responsavelSelecionado != null && !responsavelSelecionado.isBlank()) {
+            return Optional.of(responsavelSelecionado.trim());
+        }
+        com.swstock.database.DatabaseManager dbManager = (produtoSubcategoriaDAO != null && produtoSubcategoriaDAO.getDatabaseManager() != null)
+                ? produtoSubcategoriaDAO.getDatabaseManager()
+                : (produtoDAO != null && produtoDAO.getDatabaseManager() != null ? produtoDAO.getDatabaseManager() : null);
+        Optional<String> opt = DialogHelper.solicitarResponsavelComBotoesRapidos(
+                stage != null ? stage : (tblSubcategorias != null && tblSubcategorias.getScene() != null ? tblSubcategorias.getScene().getWindow() : null),
+                titulo,
+                header,
+                "Salvar Alteração",
+                dbManager
+        );
+        opt.ifPresent(this::selecionarOperadorRapido);
+        return opt;
     }
 
     private void configurarBadgeResponsavel() {
@@ -110,32 +209,40 @@ public class ProductSubcategoriesController {
                     setText(null);
                     setStyle("");
                 } else {
+                    int idx = getIndex();
+                    int qtd = (idx >= 0 && idx < getTableView().getItems().size())
+                            ? getTableView().getItems().get(idx).getQuantidade()
+                            : 0;
                     setText(item);
                     setAlignment(Pos.CENTER);
-                    setStyle("-fx-font-weight: bold; -fx-font-size: 13px; -fx-text-fill: #0F172A;");
+                    setStyle("-fx-font-weight: bold; -fx-font-size: 13px; -fx-text-fill: "
+                            + StockThresholdManager.getInstance().getCorTextoEstoque(qtd) + ";");
                 }
             }
         });
 
-        colStatusSubcategoria.setCellValueFactory(cell -> {
-            int q = cell.getValue().getQuantidade();
-            return new SimpleStringProperty(q > 0 ? "EM ESTOQUE" : "ESGOTADO");
-        });
+        colStatusSubcategoria.setCellValueFactory(cell -> new SimpleStringProperty(
+                StockThresholdManager.getInstance().getStatusTexto(cell.getValue().getQuantidade())
+        ));
         colStatusSubcategoria.setCellFactory(column -> new TableCell<>() {
             @Override
             protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setText(null);
+                    setGraphic(null);
                     setStyle("");
                 } else {
-                    setText(item);
-                    setAlignment(Pos.CENTER);
-                    if ("EM ESTOQUE".equals(item)) {
-                        setStyle("-fx-text-fill: #16A34A; -fx-font-weight: bold; -fx-font-size: 11px;");
-                    } else {
-                        setStyle("-fx-text-fill: #DC2626; -fx-font-weight: bold; -fx-font-size: 11px;");
-                    }
+                    int idx = getIndex();
+                    int qtd = (idx >= 0 && idx < getTableView().getItems().size())
+                            ? getTableView().getItems().get(idx).getQuantidade()
+                            : 0;
+                    Label badge = new Label(item);
+                    badge.getStyleClass().add(StockThresholdManager.getInstance().getBadgeStyleClass(qtd));
+                    HBox box = new HBox(badge);
+                    box.setAlignment(Pos.CENTER);
+                    setGraphic(box);
+                    setText(null);
                 }
             }
         });
@@ -156,11 +263,21 @@ public class ProductSubcategoriesController {
 
                 btnAdd.setOnAction(e -> {
                     ProdutoSubcategoria sub = getTableView().getItems().get(getIndex());
+                    if (sub.getId() != null && subIdsComCores.contains(sub.getId())) {
+                        mostrarAlerta(Alert.AlertType.INFORMATION, "Controlado por Cores",
+                                "A subcategoria '" + sub.getNomeSubcategoria() + "' possui cores vinculadas.\nAltere a quantidade diretamente na cor desejada.");
+                        return;
+                    }
                     ajustarEstoque(sub, sub.getQuantidade() + 1);
                 });
 
                 btnSub.setOnAction(e -> {
                     ProdutoSubcategoria sub = getTableView().getItems().get(getIndex());
+                    if (sub.getId() != null && subIdsComCores.contains(sub.getId())) {
+                        mostrarAlerta(Alert.AlertType.INFORMATION, "Controlado por Cores",
+                                "A subcategoria '" + sub.getNomeSubcategoria() + "' possui cores vinculadas.\nAltere a quantidade diretamente na cor desejada.");
+                        return;
+                    }
                     if (sub.getQuantidade() > 0) {
                         ajustarEstoque(sub, sub.getQuantidade() - 1);
                     }
@@ -168,6 +285,11 @@ public class ProductSubcategoriesController {
 
                 btnEdit.setOnAction(e -> {
                     ProdutoSubcategoria sub = getTableView().getItems().get(getIndex());
+                    if (sub.getId() != null && subIdsComCores.contains(sub.getId())) {
+                        mostrarAlerta(Alert.AlertType.INFORMATION, "Controlado por Cores",
+                                "A subcategoria '" + sub.getNomeSubcategoria() + "' possui cores vinculadas.\nAltere a quantidade diretamente na cor desejada.");
+                        return;
+                    }
                     editarEstoqueDireto(sub);
                 });
 
@@ -180,7 +302,19 @@ public class ProductSubcategoriesController {
             @Override
             protected void updateItem(Void item, boolean empty) {
                 super.updateItem(item, empty);
-                setGraphic(empty ? null : pane);
+                if (empty) {
+                    setGraphic(null);
+                } else {
+                    int idx = getIndex();
+                    ProdutoSubcategoria sub = (idx >= 0 && idx < getTableView().getItems().size())
+                            ? getTableView().getItems().get(idx)
+                            : null;
+                    boolean temCores = sub != null && sub.getId() != null && subIdsComCores.contains(sub.getId());
+                    btnAdd.setDisable(temCores);
+                    btnSub.setDisable(temCores);
+                    btnEdit.setDisable(temCores);
+                    setGraphic(pane);
+                }
             }
         });
 
@@ -204,6 +338,10 @@ public class ProductSubcategoriesController {
         this.produtoDAO = dao;
     }
 
+    public void setProdutoCorDAO(ProdutoCorDAO dao) {
+        this.produtoCorDAO = dao;
+    }
+
     public void setOnSubcategoriaSelecionadaCallback(Consumer<ProdutoSubcategoria> callback) {
         this.onSubcategoriaSelecionadaCallback = callback;
     }
@@ -220,6 +358,13 @@ public class ProductSubcategoriesController {
         if (produtoDAO == null) {
             produtoDAO = new ProdutoDAO();
         }
+        if (produtoCorDAO == null) {
+            com.swstock.database.DatabaseManager db = produtoSubcategoriaDAO.getDatabaseManager() != null
+                    ? produtoSubcategoriaDAO.getDatabaseManager()
+                    : produtoDAO.getDatabaseManager();
+            produtoCorDAO = db != null ? new ProdutoCorDAO(db) : new ProdutoCorDAO();
+        }
+        carregarOperadoresRapidos();
 
         if (produto != null) {
             lblTituloProduto.setText("Subcategorias: " + produto.getNome());
@@ -239,14 +384,22 @@ public class ProductSubcategoriesController {
     public void carregarSubcategorias() {
         if (produto == null || produto.getId() == null) {
             subcategoriasList.clear();
+            subIdsComCores.clear();
             return;
         }
 
         try {
+            if (produtoCorDAO != null) {
+                produtoCorDAO.sincronizarEstoquesSubcategoriasEProduto(produto.getId());
+                subIdsComCores.clear();
+                subIdsComCores.addAll(produtoCorDAO.getSubcategoriaIdsComCores(produto.getId()));
+            }
             List<ProdutoSubcategoria> lista = produtoSubcategoriaDAO.findByProdutoId(produto.getId());
             subcategoriasList.setAll(lista);
 
-            int totalUnidades = lista.stream().mapToInt(ProdutoSubcategoria::getQuantidade).sum();
+            int totalUnidades = (produtoCorDAO != null)
+                    ? produtoCorDAO.sincronizarEstoquesSubcategoriasEProduto(produto.getId())
+                    : lista.stream().mapToInt(ProdutoSubcategoria::getQuantidade).sum();
             lblTotalSubcategoriasContador.setText(lista.size() + " Subcategoria(s) cadastrada(s)");
             lblTotalEstoqueSoma.setText("Total acumulado em subcategorias: " + totalUnidades + " un.");
 
@@ -259,6 +412,9 @@ public class ProductSubcategoriesController {
                 produto.setTemSubcategorias(true);
             }
             produtoDAO.updateSemHistorico(produto);
+            if (tblSubcategorias != null) {
+                tblSubcategorias.refresh();
+            }
 
         } catch (SQLException e) {
             LOGGER.log(Level.SEVERE, "Erro ao carregar subcategorias do produto.", e);
@@ -295,17 +451,20 @@ public class ProductSubcategoriesController {
             }
         } catch (NumberFormatException ignored) {}
 
-        // Se o produto não tinha subcategorias e o usuário não digitou quantidade (deixou 0), herda o estoque existente do produto
-        if (qtd == 0 && subcategoriasList.isEmpty() && produto != null && produto.getQuantidade() != null && produto.getQuantidade() > 0) {
+        // Se o produto não tinha subcategorias nem cores e o usuário não digitou quantidade (deixou 0), herda o estoque existente do produto
+        boolean jaTemCores = false;
+        try {
+            jaTemCores = produtoCorDAO != null && produto != null && produto.getId() != null && produtoCorDAO.hasCores(produto.getId());
+        } catch (SQLException ignored) {}
+        if (qtd == 0 && !jaTemCores && subcategoriasList.isEmpty() && produto != null && produto.getQuantidade() != null && produto.getQuantidade() > 0) {
             qtd = produto.getQuantidade();
         }
 
         String nomeLimpo = nome.trim().toUpperCase();
 
-        Optional<String> optResp = DialogHelper.solicitarResponsavel(
-                stage != null ? stage : tblSubcategorias.getScene().getWindow(),
+        Optional<String> optResp = obterResponsavelParaAlteracao(
                 "Responsável pelo Cadastro da Subcategoria",
-                "Informe quem está cadastrando a subcategoria '" + nomeLimpo + "':"
+                "Selecione quem está cadastrando a subcategoria '" + nomeLimpo + "':"
         );
         if (optResp.isEmpty()) {
             return;
@@ -341,10 +500,9 @@ public class ProductSubcategoriesController {
     }
 
     private void ajustarEstoque(ProdutoSubcategoria sub, int novaQtd) {
-        Optional<String> optResp = DialogHelper.solicitarResponsavel(
-                stage != null ? stage : tblSubcategorias.getScene().getWindow(),
+        Optional<String> optResp = obterResponsavelParaAlteracao(
                 "Alteração de Estoque",
-                "Informe quem está alterando o estoque da subcategoria '" + sub.getNomeSubcategoria() + "':"
+                "Selecione quem está alterando o estoque da subcategoria '" + sub.getNomeSubcategoria() + "':"
         );
         if (optResp.isEmpty()) return;
 
@@ -377,17 +535,19 @@ public class ProductSubcategoriesController {
     }
 
     private void confirmarExclusao(ProdutoSubcategoria sub) {
+        boolean temCores = sub.getId() != null && subIdsComCores.contains(sub.getId());
         Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
         confirm.setTitle("Excluir Subcategoria");
         confirm.setHeaderText("Deseja realmente excluir a subcategoria '" + sub.getNomeSubcategoria() + "'?");
-        confirm.setContentText("Esta ação registrará a saída de " + sub.getQuantidade() + " un. no histórico de movimentações.");
+        confirm.setContentText(temCores
+                ? "As cores vinculadas a esta subcategoria e o saldo de " + sub.getQuantidade() + " un. também serão removidos."
+                : "Esta ação registrará a saída de " + sub.getQuantidade() + " un. no histórico de movimentações.");
 
         Optional<ButtonType> opt = confirm.showAndWait();
         if (opt.isPresent() && opt.get() == ButtonType.OK) {
-            Optional<String> optResp = DialogHelper.solicitarResponsavel(
-                    stage != null ? stage : tblSubcategorias.getScene().getWindow(),
+            Optional<String> optResp = obterResponsavelParaAlteracao(
                     "Responsável pela Exclusão",
-                    "Informe quem está excluindo a subcategoria '" + sub.getNomeSubcategoria() + "':"
+                    "Selecione quem está excluindo a subcategoria '" + sub.getNomeSubcategoria() + "':"
             );
             if (optResp.isEmpty()) return;
 

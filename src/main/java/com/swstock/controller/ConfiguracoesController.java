@@ -166,11 +166,8 @@ public class ConfiguracoesController {
                 } else {
                     setText(item + " un.");
                     setAlignment(Pos.CENTER);
-                    if (item > 0) {
-                        setStyle("-fx-font-weight: bold; -fx-text-fill: #16A34A;");
-                    } else {
-                        setStyle("-fx-font-weight: bold; -fx-text-fill: #DC2626;");
-                    }
+                    setStyle("-fx-font-weight: bold; -fx-text-fill: "
+                            + com.swstock.util.StockThresholdManager.getInstance().getCorTextoEstoque(item) + ";");
                 }
             }
         });
@@ -273,6 +270,14 @@ public class ConfiguracoesController {
 
         try {
             Map<Integer, List<ProdutoCor>> mapaCores = produtoCorDAO.getAllCoresAgrupadas();
+            Map<Integer, List<com.swstock.model.ProdutoSubcategoria>> mapaSubs = null;
+            try {
+                com.swstock.database.DatabaseManager dbSubs = produtoCorDAO.getDatabaseManager() != null
+                        ? produtoCorDAO.getDatabaseManager() : produtoDAO.getDatabaseManager();
+                mapaSubs = new com.swstock.database.ProdutoSubcategoriaDAO(dbSubs).getAllSubcategoriasAgrupadas();
+            } catch (Exception ex) {
+                LOGGER.log(Level.WARNING, "Não foi possível carregar subcategorias para o valor do estoque.", ex);
+            }
             List<Produto> produtos = produtoDAO.findByGrupo(grupo, busca);
 
             List<PdfReportService.ItemValorEstoque> linhas = new ArrayList<>();
@@ -289,7 +294,9 @@ public class ConfiguracoesController {
                 List<ProdutoCor> cores = (mapaCores != null && p.getId() != null) ? mapaCores.get(p.getId()) : null;
 
                 if (cores != null && !cores.isEmpty()) {
+                    java.util.Set<Integer> subsComCores = new java.util.HashSet<>();
                     for (ProdutoCor cor : cores) {
+                        if (cor.getSubcategoriaId() != null) subsComCores.add(cor.getSubcategoriaId());
                         int qtd = cor.getQuantidade();
                         if (apenasComEstoque && qtd <= 0) continue;
 
@@ -299,17 +306,38 @@ public class ConfiguracoesController {
                         somaPrazo += subP;
                         totalUnidades += qtd;
 
+                        String rotuloCor = (cor.getNomeSubcategoria() != null && !cor.getNomeSubcategoria().isBlank())
+                                ? cor.getNomeCor() + " (" + cor.getNomeSubcategoria() + ")"
+                                : cor.getNomeCor();
                         linhas.add(new PdfReportService.ItemValorEstoque(
                                 cod,
                                 p.getNome(),
                                 grp,
-                                cor.getNomeCor(),
+                                rotuloCor,
                                 qtd,
                                 pv,
                                 subV,
                                 pp,
                                 subP
                         ));
+                    }
+
+                    // Subcategorias (de produtos com várias subcategorias) que não possuem cores vinculadas
+                    List<com.swstock.model.ProdutoSubcategoria> subsProd = mapaSubs != null ? mapaSubs.get(p.getId()) : null;
+                    if (subsProd != null && subsProd.size() > 1) {
+                        for (com.swstock.model.ProdutoSubcategoria s : subsProd) {
+                            if (s.getId() != null && subsComCores.contains(s.getId())) continue;
+                            int qtd = s.getQuantidade() != null ? s.getQuantidade() : 0;
+                            if (apenasComEstoque && qtd <= 0) continue;
+                            double subV = qtd * pv;
+                            double subP = qtd * pp;
+                            somaVista += subV;
+                            somaPrazo += subP;
+                            totalUnidades += qtd;
+                            linhas.add(new PdfReportService.ItemValorEstoque(
+                                    cod, p.getNome(), grp, "PADRÃO (" + s.getNomeSubcategoria() + ")",
+                                    qtd, pv, subV, pp, subP));
+                        }
                     }
                 } else {
                     int qtd = p.getQuantidade() != null ? p.getQuantidade() : 0;

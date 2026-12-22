@@ -400,12 +400,34 @@
 }
 
 .badge-stock-low {
-    -fx-background-color: #FEF3C7;
-    -fx-text-fill: #B45309;
+    -fx-background-color: #FFEDD5;
+    -fx-border-color: #FDBA74;
+    -fx-border-width: 1px;
+    -fx-border-radius: 12px;
+    -fx-text-fill: #C2410C;
     -fx-font-weight: bold;
-    -fx-padding: 3px 8px;
+    -fx-padding: 3px 9px;
     -fx-background-radius: 12px;
     -fx-font-size: 11px;
+}
+
+.btn-stock-colors {
+    -fx-background-color: #FFF7ED;
+    -fx-border-color: #FDBA74;
+    -fx-border-width: 1.2px;
+    -fx-text-fill: #C2410C;
+    -fx-font-weight: bold;
+    -fx-font-size: 12.5px;
+    -fx-padding: 7px 14px;
+    -fx-background-radius: 7px;
+    -fx-border-radius: 7px;
+    -fx-cursor: hand;
+}
+
+.btn-stock-colors:hover {
+    -fx-background-color: #FFEDD5;
+    -fx-border-color: #FB923C;
+    -fx-text-fill: #9A3412;
 }
 
 .badge-stock-empty {
@@ -1854,6 +1876,23 @@
     -fx-background-color: #DBEAFE;
     -fx-text-fill: #0D47A1;
     -fx-font-weight: bold;
+}
+
+/* Otimização de renderização da tabela principal */
+.main-products-table {
+    -fx-effect: null;
+}
+
+.main-products-table .table-row-cell {
+    -fx-padding: 0;
+}
+
+.main-products-table .table-cell {
+    -fx-padding: 4px 14px;
+}
+
+.main-products-table .virtual-flow {
+    -fx-background-insets: 0;
 }
 
 

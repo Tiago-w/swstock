@@ -1,17 +1,25 @@
 package com.swstock.controller;
 
+import com.swstock.database.DatabaseManager;
+import com.swstock.database.FuncionarioDAO;
 import com.swstock.model.Base;
+import com.swstock.model.Funcionario;
 import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
+import javafx.scene.Scene;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.layout.FlowPane;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.awt.GraphicsEnvironment;
+import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Locale;
@@ -77,64 +85,114 @@ class BaseFormControllerTest {
     void testEdicaoBaseStepperEValidacao() throws Exception {
         Assumptions.assumeTrue(javaFxAvailable, "JavaFX indisponível em ambiente headless");
 
+        File tempDb = File.createTempFile("test_base_form_", ".db");
+        tempDb.deleteOnExit();
+        DatabaseManager db = DatabaseManager.getInstance(tempDb.getAbsolutePath());
+
         AtomicReference<Throwable> erro = new AtomicReference<>();
         CountDownLatch latch = new CountDownLatch(1);
 
-        Platform.runLater(() -> {
-            try {
-                FXMLLoader loader = new FXMLLoader(BaseFormControllerTest.class.getResource("/com/swstock/view/BaseFormModal.fxml"));
-                Parent root = loader.load();
-                assertNotNull(root);
+        try {
+            FuncionarioDAO funcDAO = new FuncionarioDAO(db);
+            funcDAO.insert(new Funcionario("Carlos", "07"));
 
-                BaseFormController ctrl = loader.getController();
-                Base base = new Base(7, "900ML", "Base Azul", "AUTOMOTIVA", "Lazzuril", 10, 85.50, null, null);
-                ctrl.configurarModoEdicao(base);
+            Platform.runLater(() -> {
+                try {
+                    FXMLLoader loader = new FXMLLoader(BaseFormControllerTest.class.getResource("/com/swstock/view/BaseFormModal.fxml"));
+                    Parent root = loader.load();
+                    assertNotNull(root);
+                    Scene scene = new Scene(root);
 
-                TextField txtTamanho = getField(ctrl, "txtTamanho", TextField.class);
-                TextField txtNome = getField(ctrl, "txtNome", TextField.class);
-                TextField txtQuantidade = getField(ctrl, "txtQuantidade", TextField.class);
-                TextField txtValorCompra = getField(ctrl, "txtValorCompra", TextField.class);
-                Label lblDelta = getField(ctrl, "lblDelta", Label.class);
-                Label lblErro = getField(ctrl, "lblErroValidacao", Label.class);
+                    BaseFormController ctrl = loader.getController();
+                    ctrl.setFuncionarioDAO(funcDAO);
+                    Base base = new Base(7, "900ML", "Base Azul", "AUTOMOTIVA", "Lazzuril", 10, 85.50, null, null);
+                    ctrl.configurarModoEdicao(base);
 
-                assertEquals("900ML", txtTamanho.getText());
-                assertEquals("Base Azul", txtNome.getText());
-                assertEquals("10", txtQuantidade.getText());
-                assertEquals("Sem alteração", lblDelta.getText());
+                    TextField txtTamanho = getField(ctrl, "txtTamanho", TextField.class);
+                    TextField txtNome = getField(ctrl, "txtNome", TextField.class);
+                    TextField txtQuantidade = getField(ctrl, "txtQuantidade", TextField.class);
+                    TextField txtValorCompra = getField(ctrl, "txtValorCompra", TextField.class);
+                    Label lblDelta = getField(ctrl, "lblDelta", Label.class);
+                    Label lblErro = getField(ctrl, "lblErroValidacao", Label.class);
+                    Button btnSalvar = getField(ctrl, "btnSalvar", Button.class);
+                    FlowPane flow = getField(ctrl, "flowOperadoresRapidos", FlowPane.class);
 
-                // Incrementa 2 vezes
-                invokePrivate(ctrl, "handleIncrementar");
-                invokePrivate(ctrl, "handleIncrementar");
-                assertEquals("12", txtQuantidade.getText());
-                assertEquals("+2 un. adicionadas", lblDelta.getText());
+                    // Aguarda o Platform.runLater de focarCampoQuantidade() logo após abrir a base
+                    Platform.runLater(() -> {
+                        try {
+                            assertSame(txtQuantidade, scene.getFocusOwner(),
+                                    "Campo de quantidade da base deve ser o foco automático ao abrir.");
+                            assertEquals("10", txtQuantidade.getSelectedText(),
+                                    "Quantidade deve vir totalmente selecionada para digitação direta.");
 
-                // Validação impede salvar sem nome
-                txtNome.setText("   ");
-                invokePrivate(ctrl, "handleSalvar");
-                assertTrue(lblErro.isVisible());
-                assertTrue(ctrl.getResultado().isEmpty());
-                assertEquals("Base Azul", base.getNome()); // não mutou original
+                            assertEquals("900ML", txtTamanho.getText());
+                            assertEquals("Base Azul", txtNome.getText());
+                            assertEquals("10", txtQuantidade.getText());
+                            assertEquals("Sem alteração", lblDelta.getText());
 
-                // Restaura nome e salva com sucesso
-                txtNome.setText("Base Azul Royal");
-                txtValorCompra.setText("92,40");
-                invokePrivate(ctrl, "handleSalvar");
+                            // Inicia com Salvar bloqueado até selecionar quem editou
+                            assertTrue(btnSalvar.isDisabled(), "Botão Salvar da base deve iniciar bloqueado sem operador.");
+                            assertNull(ctrl.getResponsavelSelecionado());
+                            assertTrue(flow.getChildren().size() >= 1);
 
-                Optional<Base> res = ctrl.getResultado();
-                assertTrue(res.isPresent());
-                assertEquals("Base Azul Royal", res.get().getNome());
-                assertEquals(12, res.get().getQuantidade());
-                assertEquals(92.40, res.get().getValorCompra(), 0.001);
-            } catch (Throwable t) {
-                erro.set(t);
-            } finally {
-                latch.countDown();
+                            // Tentar salvar sem operador não grava resultado
+                            invokePrivate(ctrl, "handleSalvar");
+                            assertTrue(lblErro.isVisible());
+                            assertTrue(ctrl.getResultado().isEmpty());
+
+                            // Seleciona operador nos botões rápidos acima do botão Salvar
+                            ToggleButton chipCarlos = flow.getChildren().stream()
+                                    .filter(ToggleButton.class::isInstance)
+                                    .map(ToggleButton.class::cast)
+                                    .filter(tb -> "Carlos (07)".equals(tb.getText()))
+                                    .findFirst()
+                                    .orElseThrow();
+                            chipCarlos.fire();
+                            assertFalse(btnSalvar.isDisabled(), "Botão Salvar deve liberar após selecionar operador.");
+                            assertEquals("Carlos (07)", ctrl.getResponsavelSelecionado());
+
+                            // Incrementa 2 vezes
+                            invokePrivate(ctrl, "handleIncrementar");
+                            invokePrivate(ctrl, "handleIncrementar");
+                            assertEquals("12", txtQuantidade.getText());
+                            assertEquals("+2 un. adicionadas", lblDelta.getText());
+
+                            // Validação impede salvar sem nome
+                            txtNome.setText("   ");
+                            invokePrivate(ctrl, "handleSalvar");
+                            assertTrue(lblErro.isVisible());
+                            assertTrue(ctrl.getResultado().isEmpty());
+                            assertEquals("Base Azul", base.getNome()); // não mutou original
+
+                            // Restaura nome e salva com sucesso
+                            txtNome.setText("Base Azul Royal");
+                            txtValorCompra.setText("92,40");
+                            invokePrivate(ctrl, "handleSalvar");
+
+                            Optional<Base> res = ctrl.getResultado();
+                            assertTrue(res.isPresent());
+                            assertEquals("Base Azul Royal", res.get().getNome());
+                            assertEquals(12, res.get().getQuantidade());
+                            assertEquals(92.40, res.get().getValorCompra(), 0.001);
+                            assertEquals("Carlos (07)", ctrl.getResponsavelSelecionado());
+                        } catch (Throwable t) {
+                            erro.set(t);
+                        } finally {
+                            latch.countDown();
+                        }
+                    });
+                } catch (Throwable t) {
+                    erro.set(t);
+                    latch.countDown();
+                }
+            });
+
+            assertTrue(latch.await(10, TimeUnit.SECONDS));
+            if (erro.get() != null) {
+                throw new AssertionError("Falha no teste JavaFX do BaseFormController", erro.get());
             }
-        });
-
-        assertTrue(latch.await(10, TimeUnit.SECONDS));
-        if (erro.get() != null) {
-            throw new AssertionError("Falha no teste JavaFX do BaseFormController", erro.get());
+        } finally {
+            db.close();
         }
     }
 

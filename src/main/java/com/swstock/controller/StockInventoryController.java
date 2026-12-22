@@ -280,11 +280,8 @@ public class StockInventoryController {
                 } else {
                     setText(item + " un.");
                     setAlignment(Pos.CENTER);
-                    if (item > 0) {
-                        setStyle("-fx-font-weight: bold; -fx-text-fill: #16A34A;");
-                    } else {
-                        setStyle("-fx-font-weight: bold; -fx-text-fill: #DC2626;");
-                    }
+                    setStyle("-fx-font-weight: bold; -fx-text-fill: "
+                            + com.swstock.util.StockThresholdManager.getInstance().getCorTextoEstoque(item) + ";");
                 }
             }
         });

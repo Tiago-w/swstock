@@ -7,7 +7,7 @@
 <?import javafx.scene.shape.Circle?>
 <?import javafx.scene.shape.SVGPath?>
 
-<VBox fx:id="rootPane" prefWidth="540.0" spacing="0.0"
+<VBox fx:id="rootPane" prefWidth="560.0" spacing="0.0"
       stylesheets="@../css/styles.css" styleClass="base-modal-root"
       xmlns="http://javafx.com/javafx/23" xmlns:fx="http://javafx.com/fxml/1"
       fx:controller="com.swstock.controller.BaseFormController">
@@ -133,8 +133,8 @@
                 </children>
             </HBox>
 
-            <!-- Linha 4: Card de Controle de Estoque -->
-            <VBox spacing="10.0" styleClass="base-stock-card">
+            <!-- Linha 4: Card de Controle de Estoque (com calculadora de delta embaixo de + e -) -->
+            <VBox spacing="8.0" styleClass="base-stock-card">
                 <children>
                     <HBox alignment="CENTER_LEFT" spacing="8.0">
                         <children>
@@ -143,19 +143,26 @@
                                          fill="#475569" scaleX="0.58" scaleY="0.58" />
                             </Group>
                             <Label text="QUANTIDADE EM ESTOQUE" styleClass="login-field-label" />
-                            <Region HBox.hgrow="ALWAYS" />
-                            <Label fx:id="lblDelta" text="Sem alteração" styleClass="delta-pill-neutral" />
                         </children>
                     </HBox>
 
-                    <HBox alignment="CENTER_LEFT" spacing="10.0">
+                    <VBox alignment="CENTER_LEFT" spacing="6.0">
                         <children>
-                            <Button fx:id="btnMenos" text="−" onAction="#handleDecrementar" styleClass="stepper-btn-minus" />
-                            <TextField fx:id="txtQuantidade" text="0" styleClass="modal-qty-field" />
-                            <Button fx:id="btnMais" text="+" onAction="#handleIncrementar" styleClass="stepper-btn-plus" />
-                            <Label text="unidades" style="-fx-text-fill: #64748B; -fx-font-size: 12.5px; -fx-font-weight: 600;" />
+                            <HBox alignment="CENTER_LEFT" spacing="10.0">
+                                <children>
+                                    <Button fx:id="btnMenos" text="−" onAction="#handleDecrementar" styleClass="stepper-btn-minus" />
+                                    <TextField fx:id="txtQuantidade" text="0" styleClass="modal-qty-field" />
+                                    <Button fx:id="btnMais" text="+" onAction="#handleIncrementar" styleClass="stepper-btn-plus" />
+                                    <Label text="unidades" style="-fx-text-fill: #64748B; -fx-font-size: 12.5px; -fx-font-weight: 600;" />
+                                </children>
+                            </HBox>
+                            <HBox alignment="CENTER_LEFT">
+                                <children>
+                                    <Label fx:id="lblDelta" text="Sem alteração" styleClass="delta-pill-neutral" />
+                                </children>
+                            </HBox>
                         </children>
-                    </HBox>
+                    </VBox>
                 </children>
             </VBox>
 
@@ -163,35 +170,58 @@
             <Label fx:id="lblErroValidacao" styleClass="modal-validation-error"
                    maxWidth="Infinity" wrapText="true" visible="false" managed="false" />
 
-            <!-- Rodapé de Ações -->
-            <HBox alignment="CENTER_LEFT" spacing="10.0" styleClass="base-modal-footer">
+            <!-- Seletor Rápido de Quem Editou posicionado LOGO ACIMA do botão Salvar Alterações -->
+            <VBox spacing="10.0" styleClass="base-modal-footer">
                 <children>
-                    <Button fx:id="btnVerHistorico" text="Histórico" onAction="#handleVerHistorico"
-                            graphicTextGap="6.0" styleClass="btn-modal-history">
-                        <graphic>
-                            <Group>
-                                <SVGPath content="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"
-                                         fill="#92400E" scaleX="0.65" scaleY="0.65" />
-                            </Group>
-                        </graphic>
-                    </Button>
+                    <VBox fx:id="boxQuickOperator" alignment="CENTER_RIGHT" spacing="6.0" styleClass="quick-operator-strip-pending">
+                        <children>
+                            <HBox alignment="CENTER_RIGHT" spacing="8.0">
+                                <children>
+                                    <Group>
+                                        <SVGPath content="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"
+                                                 fill="#475569" scaleX="0.60" scaleY="0.60" />
+                                    </Group>
+                                    <Label text="QUEM REALIZOU A ALTERAÇÃO? *" styleClass="login-field-label" />
+                                    <Label fx:id="lblStatusResponsavelBase" text="Selecione quem editou"
+                                           styleClass="operator-lock-pill-pending" />
+                                </children>
+                            </HBox>
+                            <FlowPane fx:id="flowOperadoresRapidos" hgap="8.0" vgap="6.0"
+                                      alignment="CENTER_RIGHT" prefWrapLength="490.0" />
+                        </children>
+                    </VBox>
 
-                    <Region HBox.hgrow="ALWAYS" />
+                    <!-- Rodapé de Ações -->
+                    <HBox alignment="CENTER_LEFT" spacing="10.0">
+                        <children>
+                            <Button fx:id="btnVerHistorico" text="Histórico" onAction="#handleVerHistorico"
+                                    graphicTextGap="6.0" styleClass="btn-modal-history">
+                                <graphic>
+                                    <Group>
+                                        <SVGPath content="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"
+                                                 fill="#92400E" scaleX="0.65" scaleY="0.65" />
+                                    </Group>
+                                </graphic>
+                            </Button>
 
-                    <Button fx:id="btnCancelar" text="Cancelar" cancelButton="true"
-                            onAction="#handleCancelar" styleClass="switch-btn-cancel" />
+                            <Region HBox.hgrow="ALWAYS" />
 
-                    <Button fx:id="btnSalvar" text="Salvar Alterações" defaultButton="true"
-                            onAction="#handleSalvar" graphicTextGap="8.0" styleClass="switch-btn-confirm">
-                        <graphic>
-                            <Group>
-                                <SVGPath content="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"
-                                         fill="#FFFFFF" scaleX="0.72" scaleY="0.72" />
-                            </Group>
-                        </graphic>
-                    </Button>
+                            <Button fx:id="btnCancelar" text="Cancelar"
+                                    onAction="#handleCancelar" styleClass="switch-btn-cancel" />
+
+                            <Button fx:id="btnSalvar" text="Salvar Alterações" disable="true" defaultButton="true"
+                                    onAction="#handleSalvar" graphicTextGap="8.0" styleClass="switch-btn-confirm">
+                                <graphic>
+                                    <Group>
+                                        <SVGPath content="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"
+                                                 fill="#FFFFFF" scaleX="0.72" scaleY="0.72" />
+                                    </Group>
+                                </graphic>
+                            </Button>
+                        </children>
+                    </HBox>
                 </children>
-            </HBox>
+            </VBox>
         </children>
     </VBox>
 </VBox>

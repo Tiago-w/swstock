@@ -1,16 +1,23 @@
 package com.swstock.controller;
 
+import com.swstock.database.FuncionarioDAO;
 import com.swstock.model.Base;
 import com.swstock.util.DeadKeyHelper;
+import com.swstock.util.DialogHelper;
+import com.swstock.util.StockThresholdManager;
+import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Circle;
 import javafx.stage.Stage;
+import javafx.stage.WindowEvent;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -46,6 +53,9 @@ public class BaseFormController {
     @FXML private Label lblDelta;
 
     @FXML private Label lblErroValidacao;
+    @FXML private VBox boxQuickOperator;
+    @FXML private FlowPane flowOperadoresRapidos;
+    @FXML private Label lblStatusResponsavelBase;
     @FXML private Button btnVerHistorico;
     @FXML private Button btnCancelar;
     @FXML private Button btnSalvar;
@@ -55,6 +65,9 @@ public class BaseFormController {
     private Base resultado;
     private int estoqueInicial = 0;
     private Consumer<Base> onAbrirHistorico;
+    private FuncionarioDAO funcionarioDAO;
+    private final ToggleGroup toggleGroupOperadores = new ToggleGroup();
+    private String responsavelSelecionado = null;
 
     @FXML
     public void initialize() {
@@ -70,6 +83,12 @@ public class BaseFormController {
                 change.getControlNewText().matches("\\d*") ? change : null));
 
         txtQuantidade.textProperty().addListener((obs, o, n) -> atualizarDelta());
+        txtQuantidade.focusedProperty().addListener((obs, oldVal, hasFocus) -> {
+            if (!hasFocus && (txtQuantidade.getText() == null || txtQuantidade.getText().trim().isEmpty())) {
+                txtQuantidade.setText("0");
+                atualizarDelta();
+            }
+        });
         cbTipo.valueProperty().addListener((obs, o, n) -> atualizarBadgeTipo());
 
         // Limpa alerta inline ao editar qualquer campo obrigatório ou de preço
@@ -77,12 +96,108 @@ public class BaseFormController {
         txtNome.textProperty().addListener((obs, o, n) -> ocultarErro());
         txtValorCompra.textProperty().addListener((obs, o, n) -> ocultarErro());
 
+        configurarSeletorOperadoresRapidos();
         atualizarBadgeTipo();
         atualizarDelta();
     }
 
+    private void configurarSeletorOperadoresRapidos() {
+        toggleGroupOperadores.selectedToggleProperty().addListener((obs, oldToggle, newToggle) -> {
+            if (newToggle instanceof ToggleButton tb && tb.getUserData() instanceof String nomeOp && !nomeOp.isBlank()) {
+                this.responsavelSelecionado = nomeOp.trim();
+                ocultarErro();
+            } else {
+                this.responsavelSelecionado = null;
+            }
+            atualizarEstadoBotaoSalvar();
+        });
+        carregarOperadoresRapidos();
+        resetarSelecaoResponsavel();
+    }
+
+    public void setFuncionarioDAO(FuncionarioDAO funcionarioDAO) {
+        this.funcionarioDAO = funcionarioDAO;
+        carregarOperadoresRapidos();
+    }
+
+    public void carregarOperadoresRapidos() {
+        if (flowOperadoresRapidos == null) return;
+        flowOperadoresRapidos.getChildren().clear();
+        toggleGroupOperadores.getToggles().clear();
+
+        List<String> operadores = DialogHelper.listarOperadoresFormatados(this.funcionarioDAO);
+        for (String op : operadores) {
+            ToggleButton chip = new ToggleButton(op);
+            chip.setUserData(op);
+            chip.setToggleGroup(toggleGroupOperadores);
+            chip.getStyleClass().add("quick-operator-chip");
+            chip.setFocusTraversable(false);
+            flowOperadoresRapidos.getChildren().add(chip);
+        }
+        resetarSelecaoResponsavel();
+    }
+
+    public void resetarSelecaoResponsavel() {
+        toggleGroupOperadores.selectToggle(null);
+        this.responsavelSelecionado = null;
+        atualizarEstadoBotaoSalvar();
+    }
+
+    public void selecionarOperadorRapido(String operador) {
+        if (operador == null || operador.isBlank()) {
+            resetarSelecaoResponsavel();
+            return;
+        }
+        String alvo = operador.trim();
+        for (Toggle t : toggleGroupOperadores.getToggles()) {
+            if (t instanceof ToggleButton tb && alvo.equalsIgnoreCase(String.valueOf(tb.getUserData()))) {
+                toggleGroupOperadores.selectToggle(tb);
+                return;
+            }
+        }
+    }
+
+    public String getResponsavelSelecionado() {
+        return responsavelSelecionado;
+    }
+
+    private void atualizarEstadoBotaoSalvar() {
+        boolean selecionado = responsavelSelecionado != null && !responsavelSelecionado.isBlank();
+        if (btnSalvar != null) {
+            btnSalvar.setDisable(!selecionado);
+        }
+        if (boxQuickOperator != null) {
+            boxQuickOperator.getStyleClass().removeAll("quick-operator-strip-pending", "quick-operator-strip-selected");
+            boxQuickOperator.getStyleClass().add(selecionado ? "quick-operator-strip-selected" : "quick-operator-strip-pending");
+        }
+        if (lblStatusResponsavelBase != null) {
+            lblStatusResponsavelBase.getStyleClass().removeAll("operator-lock-pill-pending", "operator-lock-pill-ok");
+            if (selecionado) {
+                lblStatusResponsavelBase.setText("✓ " + responsavelSelecionado);
+                lblStatusResponsavelBase.getStyleClass().add("operator-lock-pill-ok");
+            } else {
+                lblStatusResponsavelBase.setText("Selecione quem editou");
+                lblStatusResponsavelBase.getStyleClass().add("operator-lock-pill-pending");
+            }
+        }
+    }
+
+    /**
+     * Foca diretamente o campo de quantidade e seleciona o valor atual para permitir digitação imediata.
+     */
+    public void focarCampoQuantidade() {
+        if (txtQuantidade == null) return;
+        Platform.runLater(() -> {
+            txtQuantidade.requestFocus();
+            txtQuantidade.selectAll();
+        });
+    }
+
     public void setStage(Stage stage) {
         this.stage = stage;
+        if (this.stage != null) {
+            this.stage.addEventHandler(WindowEvent.WINDOW_SHOWN, e -> focarCampoQuantidade());
+        }
     }
 
     public void setOnAbrirHistorico(Consumer<Base> onAbrirHistorico) {
@@ -116,6 +231,8 @@ public class BaseFormController {
         atualizarBadgeTipo();
         atualizarDelta();
         atualizarVisibilidadeBotaoHistorico();
+        carregarOperadoresRapidos();
+        focarCampoQuantidade();
     }
 
     /**
@@ -141,13 +258,7 @@ public class BaseFormController {
             int qtdAtual = base.getQuantidade();
             lblResumoEstoque.setText("Atual: " + qtdAtual + " un.");
             lblResumoEstoque.getStyleClass().removeAll("badge-stock-empty", "badge-stock-low", "badge-stock-ok");
-            if (qtdAtual == 0) {
-                lblResumoEstoque.getStyleClass().add("badge-stock-empty");
-            } else if (qtdAtual <= 3) {
-                lblResumoEstoque.getStyleClass().add("badge-stock-low");
-            } else {
-                lblResumoEstoque.getStyleClass().add("badge-stock-ok");
-            }
+            lblResumoEstoque.getStyleClass().add(StockThresholdManager.getInstance().getBadgeStyleClass(qtdAtual));
 
             txtTamanho.setText(base.getTamanho());
             txtNome.setText(base.getNome() != null ? base.getNome() : "");
@@ -161,6 +272,8 @@ public class BaseFormController {
         atualizarBadgeTipo();
         atualizarDelta();
         atualizarVisibilidadeBotaoHistorico();
+        carregarOperadoresRapidos();
+        focarCampoQuantidade();
     }
 
     public Optional<Base> getResultado() {
@@ -198,6 +311,12 @@ public class BaseFormController {
 
     @FXML
     private void handleSalvar() {
+        if (responsavelSelecionado == null || responsavelSelecionado.isBlank()) {
+            atualizarEstadoBotaoSalvar();
+            mostrarErro("Selecione quem realizou a alteração acima do botão Salvar.");
+            return;
+        }
+
         String tamanho = txtTamanho.getText() != null ? txtTamanho.getText().trim().toUpperCase() : "";
         String nome = txtNome.getText() != null ? txtNome.getText().trim() : "";
         String fabricante = txtFabricante.getText() != null ? txtFabricante.getText().trim() : "";

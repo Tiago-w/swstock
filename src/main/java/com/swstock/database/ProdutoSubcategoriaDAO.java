@@ -158,6 +158,7 @@ public class ProdutoSubcategoriaDAO {
 
     /**
      * Exclui uma subcategoria de um produto informando o responsável.
+     * Também remove eventuais cores vinculadas exclusivamente a esta subcategoria.
      */
     public boolean deleteSubcategoria(int subcategoriaId, String responsavel) throws SQLException {
         ProdutoSubcategoria sub = findById(subcategoriaId);
@@ -167,8 +168,13 @@ public class ProdutoSubcategoriaDAO {
         String resp = (responsavel != null && !responsavel.trim().isEmpty()) ? responsavel : "Não informado";
         registrarHistoricoSubcategoria(sub.getProdutoId(), sub.getNomeSubcategoria(), sub.getQuantidade(), 0, "Exclusão de subcategoria [" + sub.getNomeSubcategoria() + "]", resp);
 
-        String sql = "DELETE FROM produto_subcategorias WHERE id = ?";
         Connection conn = dbManager.getConnection();
+        try (PreparedStatement delCores = conn.prepareStatement("DELETE FROM produto_cores WHERE subcategoria_id = ?")) {
+            delCores.setInt(1, subcategoriaId);
+            delCores.executeUpdate();
+        }
+
+        String sql = "DELETE FROM produto_subcategorias WHERE id = ?";
         try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, subcategoriaId);
             return stmt.executeUpdate() > 0;

@@ -79,6 +79,11 @@ public class BasesController {
         com.swstock.util.DeadKeyHelper.attach(txtBusca);
         configurarTabela();
         configurarFiltros();
+        com.swstock.util.StockThresholdManager.getInstance().limiteEstoqueBaixoProperty().addListener((obs, o, n) -> {
+            if (tblBases != null) {
+                tblBases.refresh();
+            }
+        });
         atualizarEstiloTabs();
         carregarFabricantes();
         recarregarDados();
@@ -197,13 +202,7 @@ public class BasesController {
                 } else {
                     int qtd = b.getQuantidade();
                     Label badge = new Label(qtd + " un.");
-                    if (qtd == 0) {
-                        badge.getStyleClass().add("badge-stock-empty");
-                    } else if (qtd <= 3) {
-                        badge.getStyleClass().add("badge-stock-low");
-                    } else {
-                        badge.getStyleClass().add("badge-stock-ok");
-                    }
+                    badge.getStyleClass().add(com.swstock.util.StockThresholdManager.getInstance().getBadgeStyleClass(qtd));
                     HBox container = new HBox(badge);
                     container.setAlignment(Pos.CENTER);
                     setGraphic(container);
@@ -405,6 +404,16 @@ public class BasesController {
         recarregarDados();
     }
 
+    @FXML
+    public void handleConfigurarCoresEstoque() {
+        Window owner = stage != null ? stage : (tblBases != null && tblBases.getScene() != null ? tblBases.getScene().getWindow() : null);
+        com.swstock.util.StockThresholdManager.getInstance().abrirModalConfiguracao(owner, () -> {
+            if (tblBases != null) {
+                tblBases.refresh();
+            }
+        });
+    }
+
     private void recarregarDados() {
         String termo = txtBusca.getText();
         String fab = cbFabricanteFiltro.getValue();
@@ -422,7 +431,9 @@ public class BasesController {
         }
     }
 
-    private Optional<Base> exibirModalBase(Base baseParaEditar) {
+    private record ResultadoModalBase(Base base, String responsavel) {}
+
+    private Optional<ResultadoModalBase> exibirModalBase(Base baseParaEditar) {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/com/swstock/view/BaseFormModal.fxml"));
             Parent root = loader.load();
@@ -433,13 +444,17 @@ public class BasesController {
             modalStage.setTitle(baseParaEditar == null
                     ? "SWStock - Cadastrar Nova Base"
                     : "SWStock - Modificar Base: " + baseParaEditar.getNome());
-            modalStage.initModality(Modality.APPLICATION_MODAL);
+            modalStage.initModality(Modality.WINDOW_MODAL);
             Window owner = stage != null ? stage : (tblBases != null && tblBases.getScene() != null ? tblBases.getScene().getWindow() : null);
             if (owner != null) {
                 modalStage.initOwner(owner);
             }
             modalStage.setResizable(false);
 
+            com.swstock.database.DatabaseManager dbManager = (baseDAO != null && baseDAO.getDatabaseManager() != null)
+                    ? baseDAO.getDatabaseManager()
+                    : com.swstock.database.DatabaseManager.getInstance();
+            controller.setFuncionarioDAO(new com.swstock.database.FuncionarioDAO(dbManager));
             controller.setStage(modalStage);
             if (baseParaEditar == null) {
                 controller.configurarModoCadastro(tipoAtivo);
@@ -460,7 +475,10 @@ public class BasesController {
             fade.play();
 
             modalStage.showAndWait();
-            return controller.getResultado();
+            return controller.getResultado().map(b -> new ResultadoModalBase(
+                    b,
+                    controller.getResponsavelSelecionado() != null ? controller.getResponsavelSelecionado() : "Administrador"
+            ));
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Erro ao abrir modal de base", e);
             mostrarAlerta(Alert.AlertType.ERROR, "Erro", "Falha ao abrir painel de base: " + e.getMessage());
@@ -470,17 +488,12 @@ public class BasesController {
 
     @FXML
     private void handleNovaBase() {
-        Optional<Base> resultado = exibirModalBase(null);
-        resultado.ifPresent(novaBase -> {
-            Optional<String> optResp = DialogHelper.solicitarResponsavel(
-                    tblBases.getScene().getWindow(),
-                    "Responsável pelo Cadastro",
-                    "Informe quem está cadastrando a base '" + novaBase.getNome() + "':"
-            );
-            if (optResp.isEmpty()) return;
-
+        Optional<ResultadoModalBase> resultado = exibirModalBase(null);
+        resultado.ifPresent(res -> {
+            Base novaBase = res.base();
+            String responsavel = res.responsavel();
             try {
-                baseDAO.insert(novaBase, optResp.get());
+                baseDAO.insert(novaBase, responsavel);
                 isUpdatingFiltros = true;
                 try {
                     carregarFabricantes();
@@ -498,17 +511,12 @@ public class BasesController {
 
     private void abrirModalEditarBase(Base base) {
         if (base == null) return;
-        Optional<Base> resultado = exibirModalBase(base);
-        resultado.ifPresent(baseEditada -> {
-            Optional<String> optResp = DialogHelper.solicitarResponsavel(
-                    tblBases.getScene().getWindow(),
-                    "Responsável pela Alteração",
-                    "Informe quem está alterando a base '" + baseEditada.getNome() + "':"
-            );
-            if (optResp.isEmpty()) return;
-
+        Optional<ResultadoModalBase> resultado = exibirModalBase(base);
+        resultado.ifPresent(res -> {
+            Base baseEditada = res.base();
+            String responsavel = res.responsavel();
             try {
-                baseDAO.update(baseEditada, optResp.get(), "Edição cadastral e ajuste de estoque da base");
+                baseDAO.update(baseEditada, responsavel, "Edição cadastral e ajuste de estoque da base");
                 isUpdatingFiltros = true;
                 try {
                     carregarFabricantes();
@@ -532,10 +540,15 @@ public class BasesController {
 
         Optional<ButtonType> res = confirm.showAndWait();
         if (res.isPresent() && res.get() == ButtonType.OK) {
-            Optional<String> optResp = DialogHelper.solicitarResponsavel(
+            com.swstock.database.DatabaseManager dbManager = (baseDAO != null && baseDAO.getDatabaseManager() != null)
+                    ? baseDAO.getDatabaseManager()
+                    : com.swstock.database.DatabaseManager.getInstance();
+            Optional<String> optResp = DialogHelper.solicitarResponsavelComBotoesRapidos(
                     tblBases.getScene().getWindow(),
                     "Responsável pela Exclusão",
-                    "Informe quem está autorizando a exclusão da base '" + base.getNome() + "':"
+                    "Selecione quem está autorizando a exclusão da base '" + base.getNome() + "':",
+                    "Confirmar Exclusão",
+                    dbManager
             );
             if (optResp.isEmpty()) return;
 

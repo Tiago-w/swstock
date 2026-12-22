@@ -307,22 +307,6 @@ public class DatabaseManager {
             ('Padrão', '02');
             """;
 
-        String createTableProdutoCores = """
-            CREATE TABLE IF NOT EXISTS produto_cores (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                produto_id INTEGER NOT NULL,
-                nome_cor TEXT NOT NULL,
-                quantidade INTEGER NOT NULL DEFAULT 0,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY(produto_id) REFERENCES produtos(id) ON DELETE CASCADE,
-                UNIQUE(produto_id, nome_cor)
-            );
-            """;
-
-        String createIndexCoresProd = "CREATE INDEX IF NOT EXISTS idx_produto_cores_prod ON produto_cores(produto_id);";
-        String createIndexCoresNome = "CREATE INDEX IF NOT EXISTS idx_produto_cores_nome ON produto_cores(nome_cor);";
-
         String createTableProdutoSubcategorias = """
             CREATE TABLE IF NOT EXISTS produto_subcategorias (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -338,6 +322,28 @@ public class DatabaseManager {
 
         String createIndexSubcategoriasProd = "CREATE INDEX IF NOT EXISTS idx_produto_subcategorias_prod ON produto_subcategorias(produto_id);";
         String createIndexSubcategoriasNome = "CREATE INDEX IF NOT EXISTS idx_produto_subcategorias_nome ON produto_subcategorias(nome_subcategoria);";
+
+        String createTableProdutoCores = """
+            CREATE TABLE IF NOT EXISTS produto_cores (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                produto_id INTEGER NOT NULL,
+                subcategoria_id INTEGER DEFAULT NULL,
+                nome_cor TEXT NOT NULL,
+                quantidade INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(produto_id) REFERENCES produtos(id) ON DELETE CASCADE,
+                FOREIGN KEY(subcategoria_id) REFERENCES produto_subcategorias(id) ON DELETE CASCADE
+            );
+            """;
+
+        String createIndexCoresProd = "CREATE INDEX IF NOT EXISTS idx_produto_cores_prod ON produto_cores(produto_id);";
+        String createIndexCoresSub = "CREATE INDEX IF NOT EXISTS idx_produto_cores_sub ON produto_cores(subcategoria_id);";
+        String createIndexCoresNome = "CREATE INDEX IF NOT EXISTS idx_produto_cores_nome ON produto_cores(nome_cor);";
+        String createUniqueIndexCoresVar = """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_produto_cores_unique_var
+            ON produto_cores(produto_id, IFNULL(subcategoria_id, -1), UPPER(TRIM(nome_cor)));
+            """;
 
         try (Statement stmt = getConnection().createStatement()) {
             stmt.execute(createTableSql);
@@ -388,13 +394,71 @@ public class DatabaseManager {
             }
             stmt.execute(seedFuncionarios);
 
-            stmt.execute(createTableProdutoCores);
-            stmt.execute(createIndexCoresProd);
-            stmt.execute(createIndexCoresNome);
-
             stmt.execute(createTableProdutoSubcategorias);
             stmt.execute(createIndexSubcategoriasProd);
             stmt.execute(createIndexSubcategoriasNome);
+
+            // Migração automática de produto_cores para suportar vínculo por subcategoria (subcategoria_id)
+            // e permitir a mesma cor em subcategorias distintas do mesmo produto
+            try {
+                boolean tabelaCoresExiste = false;
+                boolean temSubcategoriaId = false;
+                try (ResultSet rs = stmt.executeQuery("PRAGMA table_info(produto_cores);")) {
+                    while (rs.next()) {
+                        tabelaCoresExiste = true;
+                        String colName = rs.getString("name");
+                        if ("subcategoria_id".equalsIgnoreCase(colName)) {
+                            temSubcategoriaId = true;
+                        }
+                    }
+                }
+                if (tabelaCoresExiste && !temSubcategoriaId) {
+                    LOGGER.info("Migrando tabela 'produto_cores' para suportar vínculo com múltiplas subcategorias...");
+                    stmt.execute("PRAGMA foreign_keys = OFF;");
+                    stmt.execute("""
+                        CREATE TABLE produto_cores_migration (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            produto_id INTEGER NOT NULL,
+                            subcategoria_id INTEGER DEFAULT NULL,
+                            nome_cor TEXT NOT NULL,
+                            quantidade INTEGER NOT NULL DEFAULT 0,
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                            FOREIGN KEY(produto_id) REFERENCES produtos(id) ON DELETE CASCADE,
+                            FOREIGN KEY(subcategoria_id) REFERENCES produto_subcategorias(id) ON DELETE CASCADE
+                        );
+                    """);
+                    stmt.execute("""
+                        INSERT INTO produto_cores_migration (id, produto_id, subcategoria_id, nome_cor, quantidade, created_at, updated_at)
+                        SELECT pc.id,
+                               pc.produto_id,
+                               (SELECT ps.id FROM produto_subcategorias ps
+                                WHERE ps.produto_id = pc.produto_id
+                                GROUP BY ps.produto_id
+                                HAVING COUNT(*) = 1),
+                               pc.nome_cor,
+                               pc.quantidade,
+                               pc.created_at,
+                               pc.updated_at
+                        FROM produto_cores pc;
+                    """);
+                    stmt.execute("DROP TABLE produto_cores;");
+                    stmt.execute("ALTER TABLE produto_cores_migration RENAME TO produto_cores;");
+                    stmt.execute("PRAGMA foreign_keys = ON;");
+                    LOGGER.info("Tabela 'produto_cores' migrada com sucesso para suporte a subcategoria_id.");
+                }
+            } catch (SQLException e) {
+                try {
+                    stmt.execute("PRAGMA foreign_keys = ON;");
+                } catch (SQLException ignored) {}
+                LOGGER.log(Level.WARNING, "Aviso na verificação/migração de produto_cores: " + e.getMessage());
+            }
+
+            stmt.execute(createTableProdutoCores);
+            stmt.execute(createIndexCoresProd);
+            stmt.execute(createIndexCoresSub);
+            stmt.execute(createIndexCoresNome);
+            stmt.execute(createUniqueIndexCoresVar);
 
             // Tabela de catálogo global de subcategorias (para evitar digitação repetitiva)
             stmt.execute("""
@@ -432,22 +496,35 @@ public class DatabaseManager {
                     WHERE id IN (SELECT DISTINCT produto_id FROM produto_subcategorias) 
                       AND (subcategoria IS NULL OR TRIM(subcategoria) = '');
                 """);
-                // Sincroniza a quantidade de subcategoria única em produtos que trabalham com cores
+                // Vincula automaticamente cores órfãs em produtos que possuem exatamente 1 subcategoria
+                stmt.execute("""
+                    UPDATE produto_cores
+                    SET subcategoria_id = (
+                        SELECT ps.id
+                        FROM produto_subcategorias ps
+                        WHERE ps.produto_id = produto_cores.produto_id
+                        LIMIT 1
+                    )
+                    WHERE subcategoria_id IS NULL
+                      AND produto_id IN (
+                          SELECT produto_id
+                          FROM produto_subcategorias
+                          GROUP BY produto_id
+                          HAVING COUNT(*) = 1
+                      );
+                """);
+                // Sincroniza a quantidade de todas as subcategorias que possuem cores vinculadas
                 stmt.execute("""
                     UPDATE produto_subcategorias
                     SET quantidade = (
                         SELECT COALESCE(SUM(pc.quantidade), 0)
                         FROM produto_cores pc
-                        WHERE pc.produto_id = produto_subcategorias.produto_id
+                        WHERE pc.subcategoria_id = produto_subcategorias.id
                     )
-                    WHERE produto_id IN (
-                        SELECT produto_id
-                        FROM produto_subcategorias
-                        GROUP BY produto_id
-                        HAVING COUNT(*) = 1
-                    )
-                    AND produto_id IN (
-                        SELECT DISTINCT produto_id FROM produto_cores
+                    WHERE id IN (
+                        SELECT DISTINCT subcategoria_id
+                        FROM produto_cores
+                        WHERE subcategoria_id IS NOT NULL
                     );
                 """);
             } catch (SQLException ignored) {

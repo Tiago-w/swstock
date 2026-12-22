@@ -311,8 +311,9 @@ public class XmlService {
             }
         }
 
-        // 1. Restauracao/Sincronizacao de Cores/Variacoes
+        // 1. Restauracao/Sincronizacao de Cores/Variacoes (processadas apos as subcategorias para permitir o vinculo)
         int coresProcessadas = 0;
+        List<Object[]> coresPendentes = new ArrayList<>();
         NodeList coresList = doc.getElementsByTagName("cor");
         if (coresList.getLength() == 0) {
             coresList = doc.getElementsByTagName("produto_cor");
@@ -326,6 +327,7 @@ public class XmlService {
                     Integer pIdXml = parseIntSafe(getTagValue("produto_id", elem), null);
                     String nomeCor = getTagValue("nome_cor", elem);
                     Integer qtdCor = parseIntSafe(getTagValue("quantidade", elem), 0);
+                    String nomeSubCor = getTagValue("nome_subcategoria", elem);
 
                     if (nomeCor.isEmpty()) continue;
 
@@ -338,10 +340,7 @@ public class XmlService {
                     }
 
                     if (targetProd != null && targetProd.getId() != null) {
-                        int pIdReal = targetProd.getId();
-                        if (inserirCorSeNaoExistir(pIdReal, nomeCor, qtdCor)) {
-                            coresProcessadas++;
-                        }
+                        coresPendentes.add(new Object[]{targetProd.getId(), nomeCor, qtdCor, nomeSubCor});
                     }
                 } catch (Exception ex) {
                     LOGGER.log(Level.WARNING, "Erro ao processar cor do XML: " + ex.getMessage());
@@ -391,6 +390,29 @@ public class XmlService {
                 } catch (Exception ex) {
                     LOGGER.log(Level.WARNING, "Erro ao processar subcategoria do XML: " + ex.getMessage());
                 }
+            }
+        }
+
+        // 1.1b Insere as cores pendentes ja vinculadas as respectivas subcategorias
+        Set<Integer> produtosComCoresAlteradas = new HashSet<>();
+        for (Object[] pend : coresPendentes) {
+            int pIdReal = (Integer) pend[0];
+            String nomeCor = (String) pend[1];
+            int qtdCor = (Integer) pend[2];
+            String nomeSubCor = (String) pend[3];
+            Integer subId = resolverSubcategoriaId(pIdReal, nomeSubCor);
+            if (inserirCorSeNaoExistir(pIdReal, subId, nomeCor, qtdCor)) {
+                coresProcessadas++;
+                produtosComCoresAlteradas.add(pIdReal);
+            }
+        }
+        for (Integer pId : produtosComCoresAlteradas) {
+            try {
+                if (produtoSubcategoriaDAO.hasSubcategorias(pId)) {
+                    produtoCorDAO.sincronizarEstoquesSubcategoriasEProduto(pId);
+                }
+            } catch (Exception ex) {
+                LOGGER.log(Level.WARNING, "Aviso ao sincronizar estoque de subcategorias via XML: " + ex.getMessage());
             }
         }
 
@@ -652,6 +674,7 @@ public class XmlService {
                     appendElement(doc, corElem, "produto_id", String.valueOf(pId));
                     appendElement(doc, corElem, "produto_codigo_loja", pCod);
                     appendElement(doc, corElem, "nome_cor", cor.getNomeCor() != null ? cor.getNomeCor() : "");
+                    appendElement(doc, corElem, "nome_subcategoria", cor.getNomeSubcategoria() != null ? cor.getNomeSubcategoria() : "");
                     appendElement(doc, corElem, "quantidade", String.valueOf(cor.getQuantidade() != null ? cor.getQuantidade() : 0));
                     coresElem.appendChild(corElem);
                 }
@@ -803,15 +826,36 @@ public class XmlService {
         LOGGER.info("Backup completo exportado para XML com sucesso: " + destino.getAbsolutePath());
     }
 
+    private Integer resolverSubcategoriaId(int produtoId, String nomeSub) {
+        if (nomeSub == null || nomeSub.trim().isEmpty()) return null;
+        String sql = "SELECT id FROM produto_subcategorias WHERE produto_id = ? AND UPPER(TRIM(nome_subcategoria)) = ?";
+        Connection conn = databaseManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, produtoId);
+            stmt.setString(2, nomeSub.trim().toUpperCase());
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) return rs.getInt("id");
+            }
+        } catch (SQLException e) {
+            LOGGER.log(Level.WARNING, "Erro ao resolver subcategoria da cor via XML: " + nomeSub, e);
+        }
+        return null;
+    }
+
     private boolean inserirCorSeNaoExistir(int produtoId, String nomeCor, int quantidade) {
+        return inserirCorSeNaoExistir(produtoId, null, nomeCor, quantidade);
+    }
+
+    private boolean inserirCorSeNaoExistir(int produtoId, Integer subcategoriaId, String nomeCor, int quantidade) {
         String nomeLimpo = nomeCor.trim().toUpperCase();
-        String sqlCheck = "SELECT id FROM produto_cores WHERE produto_id = ? AND UPPER(nome_cor) = ?";
-        String sqlInsert = "INSERT INTO produto_cores (produto_id, nome_cor, quantidade) VALUES (?, ?, ?)";
+        String sqlCheck = "SELECT id FROM produto_cores WHERE produto_id = ? AND IFNULL(subcategoria_id, -1) = ? AND UPPER(TRIM(nome_cor)) = ?";
+        String sqlInsert = "INSERT INTO produto_cores (produto_id, subcategoria_id, nome_cor, quantidade) VALUES (?, ?, ?, ?)";
 
         Connection conn = databaseManager.getConnection();
         try (PreparedStatement checkStmt = conn.prepareStatement(sqlCheck)) {
             checkStmt.setInt(1, produtoId);
-            checkStmt.setString(2, nomeLimpo);
+            checkStmt.setInt(2, subcategoriaId != null ? subcategoriaId : -1);
+            checkStmt.setString(3, nomeLimpo);
             try (ResultSet rs = checkStmt.executeQuery()) {
                 if (rs.next()) {
                     return false; // Ja existe, mantem
@@ -820,8 +864,13 @@ public class XmlService {
 
             try (PreparedStatement insertStmt = conn.prepareStatement(sqlInsert)) {
                 insertStmt.setInt(1, produtoId);
-                insertStmt.setString(2, nomeLimpo);
-                insertStmt.setInt(3, Math.max(0, quantidade));
+                if (subcategoriaId != null) {
+                    insertStmt.setInt(2, subcategoriaId);
+                } else {
+                    insertStmt.setNull(2, java.sql.Types.INTEGER);
+                }
+                insertStmt.setString(3, nomeLimpo);
+                insertStmt.setInt(4, Math.max(0, quantidade));
                 return insertStmt.executeUpdate() > 0;
             }
         } catch (Exception e) {

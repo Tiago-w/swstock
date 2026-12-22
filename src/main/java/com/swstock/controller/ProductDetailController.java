@@ -63,7 +63,7 @@ public class ProductDetailController {
     @FXML private Button btnResponsavelSessao;
 
     // Seletor rápido obrigatório de quem realizou a alteração
-    @FXML private HBox boxQuickOperator;
+    @FXML private VBox boxQuickOperator;
     @FXML private FlowPane flowOperadoresRapidos;
     @FXML private Label lblStatusResponsavelEdicao;
     @FXML private Button btnSalvar;
@@ -151,6 +151,7 @@ public class ProductDetailController {
     }
 
     private final ObservableList<HistoricoEstoque> historicoList = FXCollections.observableArrayList();
+    private final List<ProdutoCor> todasCoresDoProduto = new ArrayList<>();
     private final ObservableList<ProdutoCor> coresDoProduto = FXCollections.observableArrayList();
     private final ObservableList<ProdutoSubcategoria> subcategoriasDoProduto = FXCollections.observableArrayList();
     private final ObservableList<String> corOpcoesLabels = FXCollections.observableArrayList();
@@ -314,10 +315,12 @@ public class ProductDetailController {
         if (responsavelEdicaoSelecionado != null && !responsavelEdicaoSelecionado.isBlank()) {
             return Optional.of(responsavelEdicaoSelecionado.trim());
         }
-        return DialogHelper.solicitarResponsavel(
+        return DialogHelper.solicitarResponsavelComBotoesRapidos(
                 tabPanePrincipal != null && tabPanePrincipal.getScene() != null ? tabPanePrincipal.getScene().getWindow() : stage,
                 titulo,
-                header
+                header,
+                "Confirmar Alteração",
+                produtoDAO != null ? produtoDAO.getDatabaseManager() : null
         );
     }
 
@@ -579,6 +582,22 @@ public class ProductDetailController {
         return indiceCorSelecionada;
     }
 
+    public List<String> getSubcategoriaOpcoesLabels() {
+        return new ArrayList<>(subcategoriaOpcoesLabels);
+    }
+
+    public int getIndiceSubcategoriaSelecionada() {
+        return indiceSubcategoriaSelecionada;
+    }
+
+    public ProdutoCor getCorAtiva() {
+        return corAtiva;
+    }
+
+    public ProdutoSubcategoria getSubcategoriaAtiva() {
+        return subcategoriaAtiva;
+    }
+
     public void selecionarCorPorIndice(int idx) {
         if (corOpcoesLabels.isEmpty()) {
             indiceCorSelecionada = 0;
@@ -779,6 +798,14 @@ public class ProductDetailController {
             return true;
         }
 
+        int dashIdx = normalizedItem.indexOf(" — ");
+        if (dashIdx > 0) {
+            String nameOnly = normalizedItem.substring(0, dashIdx).trim();
+            if (nameOnly.startsWith(normalizedPrefix)) {
+                return true;
+            }
+        }
+
         int parenIdx = normalizedItem.indexOf('(');
         if (parenIdx > 0) {
             String nameOnly = normalizedItem.substring(0, parenIdx).trim();
@@ -868,27 +895,77 @@ public class ProductDetailController {
         com.swstock.util.TablePreferencesHelper.vincular(tblHistorico, "produto_historico", dbManager);
     }
 
+    private ProdutoSubcategoria resolverSubcategoriaDaCor(ProdutoCor cor) {
+        if (cor == null) {
+            return subcategoriaAtiva;
+        }
+        if (cor.getSubcategoriaId() != null) {
+            for (ProdutoSubcategoria s : subcategoriasDoProduto) {
+                if (java.util.Objects.equals(s.getId(), cor.getSubcategoriaId())) {
+                    return s;
+                }
+            }
+        }
+        if (subcategoriasDoProduto.size() == 1) {
+            return subcategoriasDoProduto.get(0);
+        }
+        return subcategoriaAtiva;
+    }
+
+    private String obterNomeSubcategoriaEfetiva(ProdutoCor cor) {
+        if (cor != null && cor.getNomeSubcategoria() != null && !cor.getNomeSubcategoria().isBlank()) {
+            return cor.getNomeSubcategoria().trim();
+        }
+        ProdutoSubcategoria sub = resolverSubcategoriaDaCor(cor);
+        return sub != null ? sub.getNomeSubcategoria() : null;
+    }
+
+    private boolean corPertenceASubcategoria(ProdutoCor cor, ProdutoSubcategoria sub) {
+        if (cor == null || sub == null) return false;
+        if (cor.getSubcategoriaId() != null) {
+            return java.util.Objects.equals(cor.getSubcategoriaId(), sub.getId());
+        }
+        return subcategoriasDoProduto.size() == 1;
+    }
+
+    private int calcularEstoqueTotalConsolidado() {
+        if (!subcategoriasDoProduto.isEmpty()) {
+            int somaSubs = subcategoriasDoProduto.stream().mapToInt(ProdutoSubcategoria::getQuantidade).sum();
+            if (subcategoriasDoProduto.size() > 1) {
+                int somaOrfas = todasCoresDoProduto.stream()
+                        .filter(c -> c.getSubcategoriaId() == null)
+                        .mapToInt(ProdutoCor::getQuantidade)
+                        .sum();
+                return somaSubs + somaOrfas;
+            }
+            return somaSubs;
+        }
+        if (!todasCoresDoProduto.isEmpty()) {
+            return todasCoresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum();
+        }
+        return produto != null && produto.getQuantidade() != null ? produto.getQuantidade() : this.estoqueInicialProduto;
+    }
+
     private void atualizarFeedbackDelta(int qtdAtual) {
         if (lblDeltaEstoque == null) return;
-        int inicial = (corAtiva != null) ? estoqueInicialCor : ((subcategoriaAtiva != null && coresDoProduto.isEmpty()) ? estoqueInicialSubcategoria : estoqueInicialProduto);
+        int inicial = (corAtiva != null)
+                ? estoqueInicialCor
+                : ((subcategoriaAtiva != null && coresDoProduto.isEmpty()) ? estoqueInicialSubcategoria : estoqueInicialProduto);
         int diff = qtdAtual - inicial;
         lblDeltaEstoque.getStyleClass().removeAll("delta-pill-add", "delta-pill-remove", "delta-pill-neutral");
         lblDeltaEstoque.setStyle("");
+        lblDeltaEstoque.setVisible(true);
+        lblDeltaEstoque.setManaged(true);
         if (diff > 0) {
             lblDeltaEstoque.setText("+" + diff + (diff == 1 ? " item adicionado" : " itens adicionados"));
             lblDeltaEstoque.getStyleClass().add("delta-pill-add");
-            lblDeltaEstoque.setVisible(true);
-            lblDeltaEstoque.setManaged(true);
         } else if (diff < 0) {
             int abs = Math.abs(diff);
             lblDeltaEstoque.setText("-" + abs + (abs == 1 ? " item retirado" : " itens retirados"));
             lblDeltaEstoque.getStyleClass().add("delta-pill-remove");
-            lblDeltaEstoque.setVisible(true);
-            lblDeltaEstoque.setManaged(true);
         } else {
-            lblDeltaEstoque.setText("");
-            lblDeltaEstoque.setVisible(false);
-            lblDeltaEstoque.setManaged(false);
+            lblDeltaEstoque.setText(produto == null || produto.getId() == null ? "Estoque inicial" : "Sem alteração");
+            lblDeltaEstoque.getStyleClass().add("delta-pill-neutral");
         }
     }
 
@@ -905,11 +982,14 @@ public class ProductDetailController {
                 try {
                     int novaQtd = Integer.parseInt(newValue);
                     atualizarFeedbackDelta(novaQtd);
-                    int inicial = (corAtiva != null) ? estoqueInicialCor : ((subcategoriaAtiva != null && coresDoProduto.isEmpty()) ? estoqueInicialSubcategoria : estoqueInicialProduto);
+                    int inicial = (corAtiva != null)
+                            ? estoqueInicialCor
+                            : ((subcategoriaAtiva != null && coresDoProduto.isEmpty()) ? estoqueInicialSubcategoria : estoqueInicialProduto);
                     if (novaQtd != inicial) {
                         String varDesc = "";
-                        if (corAtiva != null && subcategoriaAtiva != null) {
-                            varDesc = " (" + corAtiva.getNomeCor() + " - " + subcategoriaAtiva.getNomeSubcategoria() + ")";
+                        String nomeSubCor = obterNomeSubcategoriaEfetiva(corAtiva);
+                        if (corAtiva != null && nomeSubCor != null) {
+                            varDesc = " (" + corAtiva.getNomeCor() + " - " + nomeSubCor + ")";
                         } else if (corAtiva != null) {
                             varDesc = " (" + corAtiva.getNomeCor() + ")";
                         } else if (subcategoriaAtiva != null) {
@@ -990,6 +1070,7 @@ public class ProductDetailController {
 
         if (produto == null) {
             this.produto = new Produto();
+            this.todasCoresDoProduto.clear();
             this.estoqueInicial = 0;
             this.estoqueInicialProduto = 0;
             this.estoqueInicialCor = 0;
@@ -1008,11 +1089,21 @@ public class ProductDetailController {
             if (txtSubcategoria != null) txtSubcategoria.setText("");
             if (chkPossuiSubcategorias != null) chkPossuiSubcategorias.setSelected(false);
             carregarHistorico();
+            carregarSubcategoriasProduto(true);
             carregarCoresProduto();
-            carregarSubcategoriasProduto();
             atualizarFeedbackDelta(0);
             carregarOperadoresRapidos();
         } else {
+            if (produto.getId() != null) {
+                try {
+                    if (produtoCorDAO.hasCores(produto.getId()) || produtoSubcategoriaDAO.hasSubcategorias(produto.getId())) {
+                        int totalSync = produtoCorDAO.sincronizarEstoquesSubcategoriasEProduto(produto.getId());
+                        produto.setQuantidade(totalSync);
+                    }
+                } catch (SQLException e) {
+                    LOGGER.log(Level.WARNING, "Aviso ao sincronizar saldos de cores e subcategorias ao abrir produto.", e);
+                }
+            }
             this.estoqueInicial = produto.getQuantidade() != null ? produto.getQuantidade() : 0;
             this.estoqueInicialProduto = this.estoqueInicial;
             this.estoqueInicialCor = 0;
@@ -1041,14 +1132,15 @@ public class ProductDetailController {
             fecharDropdownInline();
             atualizarStatusSincronizado();
             carregarHistorico();
+            carregarSubcategoriasProduto(true);
             carregarCoresProduto();
-            carregarSubcategoriasProduto();
             if (chkPossuiSubcategorias != null) {
-                boolean possui = Boolean.TRUE.equals(produto.isTemSubcategorias()) || (!subcategoriasDoProduto.isEmpty() && produto.isTemSubcategorias() == null);
+                boolean possui = Boolean.TRUE.equals(produto.isTemSubcategorias()) || !subcategoriasDoProduto.isEmpty();
+                isUpdatingProgrammatically = true;
                 chkPossuiSubcategorias.setSelected(possui);
+                isUpdatingProgrammatically = false;
             }
             atualizarEstadoTravaQuantidade();
-            atualizarFeedbackDelta(this.estoqueInicialProduto);
             carregarOperadoresRapidos();
         }
     }
@@ -1056,19 +1148,55 @@ public class ProductDetailController {
     public void carregarCoresProduto() {
         fecharDropdownInline();
         isUpdatingProgrammatically = true;
+        todasCoresDoProduto.clear();
         coresDoProduto.clear();
-        List<String> items = new ArrayList<>();
-        items.add("Nenhuma Cor (Estoque Geral)");
 
         if (produto != null && produto.getId() != null) {
             try {
-                List<ProdutoCor> cores = produtoCorDAO.findByProdutoId(produto.getId());
-                coresDoProduto.addAll(cores);
-                for (ProdutoCor cor : cores) {
-                    items.add(cor.getNomeCor() + " (" + cor.getQuantidade() + " un.)");
-                }
+                List<ProdutoCor> coresBanco = produtoCorDAO.findByProdutoId(produto.getId());
+                todasCoresDoProduto.addAll(coresBanco);
             } catch (SQLException e) {
                 LOGGER.log(Level.SEVERE, "Erro ao buscar cores do produto.", e);
+            }
+        }
+
+        if (subcategoriaAtiva != null) {
+            for (ProdutoCor c : todasCoresDoProduto) {
+                if (corPertenceASubcategoria(c, subcategoriaAtiva)) {
+                    coresDoProduto.add(c);
+                }
+            }
+        } else {
+            coresDoProduto.addAll(todasCoresDoProduto);
+        }
+
+        List<String> items = new ArrayList<>();
+        if (subcategoriaAtiva != null) {
+            if (!coresDoProduto.isEmpty()) {
+                int somaSub = coresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum();
+                items.add("Todas de " + subcategoriaAtiva.getNomeSubcategoria() + " (" + somaSub + " un.)");
+            } else {
+                items.add("Nenhuma Cor em " + subcategoriaAtiva.getNomeSubcategoria());
+            }
+            for (ProdutoCor cor : coresDoProduto) {
+                items.add(cor.getNomeCor() + " (" + cor.getQuantidade() + " un.)");
+            }
+        } else if (!subcategoriasDoProduto.isEmpty()) {
+            if (!coresDoProduto.isEmpty()) {
+                items.add("Todas as Cores (" + calcularEstoqueTotalConsolidado() + " un.)");
+            } else {
+                items.add("Nenhuma Cor (Estoque por Subcategoria)");
+            }
+            for (ProdutoCor cor : coresDoProduto) {
+                String subRotulo = (cor.getNomeSubcategoria() != null && !cor.getNomeSubcategoria().isBlank())
+                        ? cor.getNomeSubcategoria()
+                        : (subcategoriasDoProduto.size() == 1 ? subcategoriasDoProduto.get(0).getNomeSubcategoria() : "Sem Subcat.");
+                items.add(cor.getNomeCor() + " — " + subRotulo + " (" + cor.getQuantidade() + " un.)");
+            }
+        } else {
+            items.add("Nenhuma Cor (Estoque Geral)");
+            for (ProdutoCor cor : coresDoProduto) {
+                items.add(cor.getNomeCor() + " (" + cor.getQuantidade() + " un.)");
             }
         }
 
@@ -1087,13 +1215,6 @@ public class ProductDetailController {
                 indiceCorSelecionada = idx;
                 atualizarTextoBotaoCor(corOpcoesLabels.get(idx));
                 this.estoqueInicialCor = corAtiva.getQuantidade();
-                if (lblQuantidadeDesc != null) {
-                    if (subcategoriaAtiva != null) {
-                        lblQuantidadeDesc.setText("ESTOQUE: " + corAtiva.getNomeCor() + " (" + subcategoriaAtiva.getNomeSubcategoria() + ")");
-                    } else {
-                        lblQuantidadeDesc.setText("ESTOQUE COR: " + corAtiva.getNomeCor());
-                    }
-                }
                 setQuantidadeDisplay(corAtiva.getQuantidade());
                 if (lblEstoqueInicial != null) lblEstoqueInicial.setText(corAtiva.getQuantidade() + " un.");
                 atualizarFeedbackDelta(corAtiva.getQuantidade());
@@ -1101,69 +1222,48 @@ public class ProductDetailController {
                 corAtiva = null;
                 indiceCorSelecionada = 0;
                 atualizarTextoBotaoCor(corOpcoesLabels.get(0));
-                if (!coresDoProduto.isEmpty()) {
-                    int totalCores = coresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum();
-                    setQuantidadeDisplay(totalCores);
-                    if (lblEstoqueInicial != null) lblEstoqueInicial.setText(totalCores + " un.");
-                    atualizarFeedbackDelta(totalCores);
-                } else if (subcategoriaAtiva == null) {
-                    if (lblQuantidadeDesc != null) lblQuantidadeDesc.setText("UNIDADES EM ESTOQUE");
-                    setQuantidadeDisplay(this.estoqueInicialProduto);
-                    if (lblEstoqueInicial != null) lblEstoqueInicial.setText(this.estoqueInicialProduto + " un.");
-                    atualizarFeedbackDelta(this.estoqueInicialProduto);
-                }
+                atualizarExibicaoSemCorSelecionada();
             }
         } else {
             indiceCorSelecionada = 0;
             atualizarTextoBotaoCor(corOpcoesLabels.get(0));
-            if (!coresDoProduto.isEmpty()) {
-                int totalCores = coresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum();
-                setQuantidadeDisplay(totalCores);
-                if (lblEstoqueInicial != null) lblEstoqueInicial.setText(totalCores + " un.");
-                atualizarFeedbackDelta(totalCores);
-            } else if (subcategoriaAtiva == null) {
-                if (lblQuantidadeDesc != null) lblQuantidadeDesc.setText("UNIDADES EM ESTOQUE");
-                setQuantidadeDisplay(this.estoqueInicialProduto);
-                if (lblEstoqueInicial != null) lblEstoqueInicial.setText(this.estoqueInicialProduto + " un.");
-                atualizarFeedbackDelta(this.estoqueInicialProduto);
-            }
+            atualizarExibicaoSemCorSelecionada();
         }
         isUpdatingProgrammatically = false;
         atualizarEstadoTravaQuantidade();
+    }
+
+    private void atualizarExibicaoSemCorSelecionada() {
+        if (subcategoriaAtiva != null) {
+            int qtdSub = !coresDoProduto.isEmpty()
+                    ? coresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum()
+                    : subcategoriaAtiva.getQuantidade();
+            this.estoqueInicialSubcategoria = qtdSub;
+            setQuantidadeDisplay(qtdSub);
+            if (lblEstoqueInicial != null) lblEstoqueInicial.setText(qtdSub + " un.");
+            atualizarFeedbackDelta(qtdSub);
+        } else {
+            int total = calcularEstoqueTotalConsolidado();
+            this.estoqueInicialProduto = total;
+            setQuantidadeDisplay(total);
+            if (lblEstoqueInicial != null) lblEstoqueInicial.setText(total + " un.");
+            atualizarFeedbackDelta(total);
+        }
     }
 
     public void selecionarCorAtiva(ProdutoCor cor) {
         this.corAtiva = cor;
         if (cor != null) {
             this.estoqueInicialCor = cor.getQuantidade();
-            if (lblQuantidadeDesc != null) {
-                if (subcategoriaAtiva != null) {
-                    lblQuantidadeDesc.setText("ESTOQUE: " + cor.getNomeCor() + " (" + subcategoriaAtiva.getNomeSubcategoria() + ")");
-                } else {
-                    lblQuantidadeDesc.setText("ESTOQUE COR: " + cor.getNomeCor());
-                }
+            String nomeSubCor = obterNomeSubcategoriaEfetiva(cor);
+            if (nomeSubCor != null && txtSubcategoria != null) {
+                txtSubcategoria.setText(nomeSubCor);
             }
             setQuantidadeDisplay(cor.getQuantidade());
             if (lblEstoqueInicial != null) lblEstoqueInicial.setText(cor.getQuantidade() + " un.");
             atualizarFeedbackDelta(cor.getQuantidade());
         } else {
-            if (!coresDoProduto.isEmpty()) {
-                int totalCores = coresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum();
-                setQuantidadeDisplay(totalCores);
-                if (lblEstoqueInicial != null) lblEstoqueInicial.setText(totalCores + " un.");
-                atualizarFeedbackDelta(totalCores);
-            } else if (subcategoriaAtiva != null) {
-                if (lblQuantidadeDesc != null) lblQuantidadeDesc.setText("ESTOQUE SUBCATEGORIA: " + subcategoriaAtiva.getNomeSubcategoria());
-                setQuantidadeDisplay(subcategoriaAtiva.getQuantidade());
-                if (lblEstoqueInicial != null) lblEstoqueInicial.setText(subcategoriaAtiva.getQuantidade() + " un.");
-                atualizarFeedbackDelta(subcategoriaAtiva.getQuantidade());
-            } else {
-                if (lblQuantidadeDesc != null) lblQuantidadeDesc.setText("UNIDADES EM ESTOQUE");
-                int q = produto != null && produto.getQuantidade() != null ? produto.getQuantidade() : this.estoqueInicialProduto;
-                setQuantidadeDisplay(q);
-                if (lblEstoqueInicial != null) lblEstoqueInicial.setText(q + " un.");
-                atualizarFeedbackDelta(this.estoqueInicialProduto);
-            }
+            atualizarExibicaoSemCorSelecionada();
         }
         atualizarEstadoTravaQuantidade();
     }
@@ -1175,88 +1275,54 @@ public class ProductDetailController {
                 txtSubcategoria.setText(sub.getNomeSubcategoria());
             }
             this.estoqueInicialSubcategoria = sub.getQuantidade();
-            if (corAtiva != null) {
-                if (lblQuantidadeDesc != null) {
-                    lblQuantidadeDesc.setText("ESTOQUE: " + corAtiva.getNomeCor() + " (" + sub.getNomeSubcategoria() + ")");
-                }
-                setQuantidadeDisplay(corAtiva.getQuantidade());
-                if (lblEstoqueInicial != null) lblEstoqueInicial.setText(corAtiva.getQuantidade() + " un.");
-                atualizarFeedbackDelta(corAtiva.getQuantidade());
-            } else if (!coresDoProduto.isEmpty()) {
-                int totalCores = coresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum();
-                setQuantidadeDisplay(totalCores);
-                if (lblEstoqueInicial != null) lblEstoqueInicial.setText(totalCores + " un.");
-                atualizarFeedbackDelta(totalCores);
-            } else {
-                if (lblQuantidadeDesc != null) lblQuantidadeDesc.setText("ESTOQUE SUBCATEGORIA: " + sub.getNomeSubcategoria());
-                setQuantidadeDisplay(sub.getQuantidade());
-                if (lblEstoqueInicial != null) lblEstoqueInicial.setText(sub.getQuantidade() + " un.");
-                atualizarFeedbackDelta(sub.getQuantidade());
-            }
-        } else {
-            if (corAtiva != null) {
-                if (lblQuantidadeDesc != null) lblQuantidadeDesc.setText("ESTOQUE COR: " + corAtiva.getNomeCor());
-                setQuantidadeDisplay(corAtiva.getQuantidade());
-                if (lblEstoqueInicial != null) lblEstoqueInicial.setText(corAtiva.getQuantidade() + " un.");
-                atualizarFeedbackDelta(corAtiva.getQuantidade());
-            } else if (!coresDoProduto.isEmpty()) {
-                int totalCores = coresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum();
-                setQuantidadeDisplay(totalCores);
-                if (lblEstoqueInicial != null) lblEstoqueInicial.setText(totalCores + " un.");
-                atualizarFeedbackDelta(totalCores);
-            } else {
-                if (lblQuantidadeDesc != null) lblQuantidadeDesc.setText("UNIDADES EM ESTOQUE");
-                int totalQtd = !subcategoriasDoProduto.isEmpty()
-                        ? subcategoriasDoProduto.stream().mapToInt(ProdutoSubcategoria::getQuantidade).sum()
-                        : (produto != null && produto.getQuantidade() != null ? produto.getQuantidade() : this.estoqueInicialProduto);
-                setQuantidadeDisplay(totalQtd);
-                if (lblEstoqueInicial != null) lblEstoqueInicial.setText(totalQtd + " un.");
-                atualizarFeedbackDelta(totalQtd);
+            if (corAtiva != null && !corPertenceASubcategoria(corAtiva, sub)) {
+                this.corAtiva = null;
             }
         }
-        atualizarEstadoTravaQuantidade();
+        carregarCoresProduto();
     }
 
     public void carregarSubcategoriasProduto() {
+        carregarSubcategoriasProduto(false);
+    }
+
+    private void carregarSubcategoriasProduto(boolean aberturaInicial) {
         fecharDropdownInline();
         isUpdatingProgrammatically = true;
         subcategoriasDoProduto.clear();
-        List<String> items = new ArrayList<>();
-        items.add("Nenhuma Subcategoria (Estoque Geral)");
 
         if (produto != null && produto.getId() != null) {
             try {
                 List<ProdutoSubcategoria> subs = produtoSubcategoriaDAO.findByProdutoId(produto.getId());
                 subcategoriasDoProduto.addAll(subs);
-                for (ProdutoSubcategoria sub : subs) {
-                    items.add(sub.getNomeSubcategoria() + " (" + sub.getQuantidade() + " un.)");
-                }
             } catch (SQLException e) {
                 LOGGER.log(Level.SEVERE, "Erro ao buscar subcategorias do produto.", e);
             }
         }
 
+        List<String> items = new ArrayList<>();
+        if (subcategoriasDoProduto.size() > 1) {
+            int somaSubs = subcategoriasDoProduto.stream().mapToInt(ProdutoSubcategoria::getQuantidade).sum();
+            items.add("Todas as Subcategorias (" + somaSubs + " un.)");
+        } else {
+            items.add("Nenhuma Subcategoria (Estoque Geral)");
+        }
+        for (ProdutoSubcategoria sub : subcategoriasDoProduto) {
+            items.add(sub.getNomeSubcategoria() + " (" + sub.getQuantidade() + " un.)");
+        }
+
         subcategoriaOpcoesLabels.setAll(items);
 
         if (chkPossuiSubcategorias != null && produto != null) {
-            if (Boolean.TRUE.equals(produto.isTemSubcategorias()) || (!subcategoriasDoProduto.isEmpty() && produto.isTemSubcategorias() == null)) {
+            if (Boolean.TRUE.equals(produto.isTemSubcategorias()) || !subcategoriasDoProduto.isEmpty()) {
                 chkPossuiSubcategorias.setSelected(true);
             }
         }
 
-        if (subcategoriaAtiva == null && !subcategoriasDoProduto.isEmpty()) {
-            if (produto != null && produto.getSubcategoria() != null && !produto.getSubcategoria().trim().isEmpty()) {
-                String subNome = produto.getSubcategoria().trim();
-                for (ProdutoSubcategoria s : subcategoriasDoProduto) {
-                    if (s.getNomeSubcategoria().equalsIgnoreCase(subNome)) {
-                        subcategoriaAtiva = s;
-                        break;
-                    }
-                }
-            }
-            if (subcategoriaAtiva == null) {
-                subcategoriaAtiva = subcategoriasDoProduto.get(0);
-            }
+        // Quando o produto tem apenas 1 subcategoria, pré-seleciona automaticamente ao abrir;
+        // quando tem múltiplas (> 1), inicia na visão geral consolidada ("Todas as Subcategorias")
+        if (aberturaInicial && subcategoriaAtiva == null && subcategoriasDoProduto.size() == 1) {
+            subcategoriaAtiva = subcategoriasDoProduto.get(0);
             if (produto != null) {
                 produto.setSubcategoria(subcategoriaAtiva.getNomeSubcategoria());
                 if (txtSubcategoria != null) {
@@ -1278,64 +1344,14 @@ public class ProductDetailController {
                 indiceSubcategoriaSelecionada = idx;
                 atualizarTextoBotaoSubcategoria(subcategoriaOpcoesLabels.get(idx));
                 this.estoqueInicialSubcategoria = subcategoriaAtiva.getQuantidade();
-                if (corAtiva != null) {
-                    if (lblQuantidadeDesc != null) {
-                        lblQuantidadeDesc.setText("ESTOQUE: " + corAtiva.getNomeCor() + " (" + subcategoriaAtiva.getNomeSubcategoria() + ")");
-                    }
-                    setQuantidadeDisplay(corAtiva.getQuantidade());
-                    if (lblEstoqueInicial != null) lblEstoqueInicial.setText(corAtiva.getQuantidade() + " un.");
-                    atualizarFeedbackDelta(corAtiva.getQuantidade());
-                } else if (!coresDoProduto.isEmpty()) {
-                    int totalCores = coresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum();
-                    setQuantidadeDisplay(totalCores);
-                    if (lblEstoqueInicial != null) lblEstoqueInicial.setText(totalCores + " un.");
-                    atualizarFeedbackDelta(totalCores);
-                } else {
-                    if (lblQuantidadeDesc != null) lblQuantidadeDesc.setText("ESTOQUE SUBCATEGORIA: " + subcategoriaAtiva.getNomeSubcategoria());
-                    setQuantidadeDisplay(subcategoriaAtiva.getQuantidade());
-                    if (lblEstoqueInicial != null) lblEstoqueInicial.setText(subcategoriaAtiva.getQuantidade() + " un.");
-                    atualizarFeedbackDelta(subcategoriaAtiva.getQuantidade());
-                }
             } else {
                 subcategoriaAtiva = null;
                 indiceSubcategoriaSelecionada = 0;
                 atualizarTextoBotaoSubcategoria(subcategoriaOpcoesLabels.get(0));
-                if (corAtiva == null) {
-                    if (!coresDoProduto.isEmpty()) {
-                        int totalCores = coresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum();
-                        setQuantidadeDisplay(totalCores);
-                        if (lblEstoqueInicial != null) lblEstoqueInicial.setText(totalCores + " un.");
-                        atualizarFeedbackDelta(totalCores);
-                    } else {
-                        if (lblQuantidadeDesc != null) lblQuantidadeDesc.setText("UNIDADES EM ESTOQUE");
-                        int totalQtd = !subcategoriasDoProduto.isEmpty()
-                                ? subcategoriasDoProduto.stream().mapToInt(ProdutoSubcategoria::getQuantidade).sum()
-                                : (produto != null && produto.getQuantidade() != null ? produto.getQuantidade() : this.estoqueInicialProduto);
-                        setQuantidadeDisplay(totalQtd);
-                        if (lblEstoqueInicial != null) lblEstoqueInicial.setText(totalQtd + " un.");
-                        atualizarFeedbackDelta(totalQtd);
-                    }
-                }
             }
         } else {
             indiceSubcategoriaSelecionada = 0;
             atualizarTextoBotaoSubcategoria(subcategoriaOpcoesLabels.get(0));
-            if (corAtiva == null) {
-                if (!coresDoProduto.isEmpty()) {
-                    int totalCores = coresDoProduto.stream().mapToInt(ProdutoCor::getQuantidade).sum();
-                    setQuantidadeDisplay(totalCores);
-                    if (lblEstoqueInicial != null) lblEstoqueInicial.setText(totalCores + " un.");
-                    atualizarFeedbackDelta(totalCores);
-                } else {
-                    if (lblQuantidadeDesc != null) lblQuantidadeDesc.setText("UNIDADES EM ESTOQUE");
-                    int totalQtd = !subcategoriasDoProduto.isEmpty()
-                            ? subcategoriasDoProduto.stream().mapToInt(ProdutoSubcategoria::getQuantidade).sum()
-                            : (produto != null && produto.getQuantidade() != null ? produto.getQuantidade() : this.estoqueInicialProduto);
-                    setQuantidadeDisplay(totalQtd);
-                    if (lblEstoqueInicial != null) lblEstoqueInicial.setText(totalQtd + " un.");
-                    atualizarFeedbackDelta(totalQtd);
-                }
-            }
         }
         isUpdatingProgrammatically = false;
         atualizarEstadoTravaQuantidade();
@@ -1343,59 +1359,68 @@ public class ProductDetailController {
 
     /**
      * Trava para modificação de estoque:
-     * Se o produto possui variações de cores ou a opção de subcategorias está marcada e nenhuma variação específica foi selecionada,
-     * o campo de quantidade e os botões de ajuste (+ / -) ficam travados.
-     * Uma vez marcada a opção de subcategorias, ela só desabilita se desmarcada manualmente.
+     * - Se uma cor específica está selecionada (corAtiva != null): LIBERADO para editar a cor.
+     * - Se uma subcategoria específica está selecionada:
+     *     - Se essa subcategoria possui cores vinculadas: TRAVADO até selecionar uma cor dessa subcategoria.
+     *     - Se essa subcategoria NÃO possui cores vinculadas: LIBERADO para editar a subcategoria diretamente.
+     * - Se nenhuma subcategoria nem cor está selecionada e o produto possui cores ou subcategorias: TRAVADO.
      */
     private void atualizarEstadoTravaQuantidade() {
-        boolean temCores = !coresDoProduto.isEmpty();
+        boolean temCoresVisiveis = !coresDoProduto.isEmpty();
+        boolean temQualquerCorNoProduto = !todasCoresDoProduto.isEmpty();
         boolean temSubcategorias = (chkPossuiSubcategorias != null) ? chkPossuiSubcategorias.isSelected() : !subcategoriasDoProduto.isEmpty();
 
-        if (temCores && corAtiva == null) {
-            // TRAVADO: Se o produto possui variações de cor cadastradas, o estoque físico
-            // pertence às cores individuais. Seja com subcategoria selecionada ou não,
-            // nenhuma alteração de quantidade é permitida sem selecionar a cor específica.
-            if (txtQuantidade != null) {
-                txtQuantidade.setDisable(true);
-            }
-            if (btnIncrement != null) btnIncrement.setDisable(true);
-            if (btnDecrement != null) btnDecrement.setDisable(true);
-            if (lblQuantidadeDesc != null) {
-                if (subcategoriaAtiva != null) {
-                    lblQuantidadeDesc.setText("ESTOQUE TOTAL " + subcategoriaAtiva.getNomeSubcategoria() + " (TRAVADO - SELECIONE UMA COR)");
-                } else {
-                    lblQuantidadeDesc.setText("ESTOQUE TOTAL (TRAVADO - SELECIONE UMA COR)");
-                }
-                lblQuantidadeDesc.setStyle("-fx-text-fill: #DC2626; -fx-font-weight: bold;");
-            }
-        } else if (temSubcategorias && subcategoriaAtiva == null && corAtiva == null) {
-            // TRAVADO: Produto marcado com subcategorias, mas nenhuma subcategoria específica está selecionada
-            if (txtQuantidade != null) {
-                txtQuantidade.setDisable(true);
-            }
-            if (btnIncrement != null) btnIncrement.setDisable(true);
-            if (btnDecrement != null) btnDecrement.setDisable(true);
-            if (lblQuantidadeDesc != null) {
-                lblQuantidadeDesc.setText("ESTOQUE TOTAL (TRAVADO - PRODUTO COM SUBCATEGORIAS)");
-                lblQuantidadeDesc.setStyle("-fx-text-fill: #DC2626; -fx-font-weight: bold;");
-            }
-        } else {
-            // LIBERADO: Produto sem cores/subcategorias OU com variação específica selecionada
-            if (txtQuantidade != null) {
-                txtQuantidade.setDisable(false);
-            }
+        if (corAtiva != null) {
+            if (txtQuantidade != null) txtQuantidade.setDisable(false);
             if (btnIncrement != null) btnIncrement.setDisable(false);
             if (btnDecrement != null) btnDecrement.setDisable(false);
             if (lblQuantidadeDesc != null) {
-                if (corAtiva != null && subcategoriaAtiva != null) {
-                    lblQuantidadeDesc.setText("ESTOQUE: " + corAtiva.getNomeCor() + " (" + subcategoriaAtiva.getNomeSubcategoria() + ")");
-                } else if (corAtiva != null) {
-                    lblQuantidadeDesc.setText("ESTOQUE DA COR: " + corAtiva.getNomeCor());
-                } else if (subcategoriaAtiva != null) {
-                    lblQuantidadeDesc.setText("ESTOQUE DA SUBCATEGORIA: " + subcategoriaAtiva.getNomeSubcategoria());
+                String nomeSubCor = obterNomeSubcategoriaEfetiva(corAtiva);
+                if (nomeSubCor != null) {
+                    lblQuantidadeDesc.setText("ESTOQUE: " + corAtiva.getNomeCor() + " (" + nomeSubCor + ")");
                 } else {
-                    lblQuantidadeDesc.setText("UNIDADES EM ESTOQUE");
+                    lblQuantidadeDesc.setText("ESTOQUE DA COR: " + corAtiva.getNomeCor());
                 }
+                lblQuantidadeDesc.setStyle("");
+            }
+        } else if (subcategoriaAtiva != null) {
+            if (temCoresVisiveis) {
+                if (txtQuantidade != null) txtQuantidade.setDisable(true);
+                if (btnIncrement != null) btnIncrement.setDisable(true);
+                if (btnDecrement != null) btnDecrement.setDisable(true);
+                if (lblQuantidadeDesc != null) {
+                    lblQuantidadeDesc.setText("ESTOQUE TOTAL " + subcategoriaAtiva.getNomeSubcategoria() + " (TRAVADO - SELECIONE UMA COR)");
+                    lblQuantidadeDesc.setStyle("-fx-text-fill: #DC2626; -fx-font-weight: bold;");
+                }
+            } else {
+                if (txtQuantidade != null) txtQuantidade.setDisable(false);
+                if (btnIncrement != null) btnIncrement.setDisable(false);
+                if (btnDecrement != null) btnDecrement.setDisable(false);
+                if (lblQuantidadeDesc != null) {
+                    lblQuantidadeDesc.setText("ESTOQUE DA SUBCATEGORIA: " + subcategoriaAtiva.getNomeSubcategoria());
+                    lblQuantidadeDesc.setStyle("");
+                }
+            }
+        } else if (temQualquerCorNoProduto || temSubcategorias) {
+            if (txtQuantidade != null) txtQuantidade.setDisable(true);
+            if (btnIncrement != null) btnIncrement.setDisable(true);
+            if (btnDecrement != null) btnDecrement.setDisable(true);
+            if (lblQuantidadeDesc != null) {
+                if (temSubcategorias && temQualquerCorNoProduto) {
+                    lblQuantidadeDesc.setText("ESTOQUE TOTAL (TRAVADO - SELECIONE SUBCATEGORIA OU COR)");
+                } else if (temQualquerCorNoProduto) {
+                    lblQuantidadeDesc.setText("ESTOQUE TOTAL (TRAVADO - SELECIONE UMA COR)");
+                } else {
+                    lblQuantidadeDesc.setText("ESTOQUE TOTAL (TRAVADO - PRODUTO COM SUBCATEGORIAS)");
+                }
+                lblQuantidadeDesc.setStyle("-fx-text-fill: #DC2626; -fx-font-weight: bold;");
+            }
+        } else {
+            if (txtQuantidade != null) txtQuantidade.setDisable(false);
+            if (btnIncrement != null) btnIncrement.setDisable(false);
+            if (btnDecrement != null) btnDecrement.setDisable(false);
+            if (lblQuantidadeDesc != null) {
+                lblQuantidadeDesc.setText("UNIDADES EM ESTOQUE");
                 lblQuantidadeDesc.setStyle("");
             }
         }
@@ -1408,19 +1433,120 @@ public class ProductDetailController {
             return;
         }
 
-        TextInputDialog dialog = new TextInputDialog();
+        record NovaCorInput(String nomeCor, int qtdInicial, ProdutoSubcategoria subcategoria) {}
+
+        Dialog<NovaCorInput> dialog = new Dialog<>();
         dialog.setTitle("Adicionar Cor");
         dialog.setHeaderText("Cadastrar nova cor para o produto:\n" + produto.getNome());
-        dialog.setContentText("Nome da cor (ex: Azul, Vermelho, Preto Fosco):");
+        if (stage != null) {
+            dialog.initOwner(stage);
+        } else if (tabPanePrincipal != null && tabPanePrincipal.getScene() != null) {
+            dialog.initOwner(tabPanePrincipal.getScene().getWindow());
+        }
 
-        Optional<String> result = dialog.showAndWait();
-        if (result.isPresent() && !result.get().trim().isEmpty()) {
-            String nomeCor = result.get().trim().toUpperCase();
+        ButtonType btnOk = new ButtonType("Adicionar Cor", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(btnOk, ButtonType.CANCEL);
 
-            // Pede o responsável pela alteração (ou usa o já selecionado nos botões rápidos)
+        VBox content = new VBox(10);
+        content.setPadding(new javafx.geometry.Insets(14, 16, 14, 16));
+
+        ComboBox<ProdutoSubcategoria> cbSubCor = null;
+        if (!subcategoriasDoProduto.isEmpty()) {
+            Label lblSub = new Label("Subcategoria da cor *:");
+            lblSub.setStyle("-fx-font-weight: bold; -fx-font-size: 12px; -fx-text-fill: #6B21A8;");
+
+            cbSubCor = new ComboBox<>(FXCollections.observableArrayList(subcategoriasDoProduto));
+            cbSubCor.setPrefWidth(340);
+            cbSubCor.setConverter(new javafx.util.StringConverter<>() {
+                @Override
+                public String toString(ProdutoSubcategoria s) {
+                    return s != null ? s.getNomeSubcategoria() : "";
+                }
+
+                @Override
+                public ProdutoSubcategoria fromString(String s) {
+                    return null;
+                }
+            });
+            ProdutoSubcategoria subInicial = null;
+            if (subcategoriaAtiva != null) {
+                subInicial = subcategoriasDoProduto.stream()
+                        .filter(s -> java.util.Objects.equals(s.getId(), subcategoriaAtiva.getId()))
+                        .findFirst()
+                        .orElse(null);
+            }
+            if (subInicial == null && subcategoriasDoProduto.size() == 1) {
+                subInicial = subcategoriasDoProduto.get(0);
+            }
+            cbSubCor.setValue(subInicial);
+            content.getChildren().addAll(lblSub, cbSubCor);
+        }
+
+        Label lblNome = new Label("Nome da cor (ex: Azul, Vermelho, Preto Fosco) *:");
+        lblNome.setStyle("-fx-font-weight: bold; -fx-font-size: 12px; -fx-text-fill: #1E293B;");
+        TextField tfNome = new TextField();
+        tfNome.setPrefWidth(340);
+        tfNome.setPromptText("Digite o nome da cor...");
+        com.swstock.util.DeadKeyHelper.attach(tfNome);
+
+        Label lblQtd = new Label("Estoque inicial (opcional):");
+        lblQtd.setStyle("-fx-font-weight: bold; -fx-font-size: 12px; -fx-text-fill: #1E293B;");
+        TextField tfQtd = new TextField("0");
+        tfQtd.setPrefWidth(120);
+        tfQtd.textProperty().addListener((obs, o, n) -> {
+            if (!n.matches("\\d*")) {
+                tfQtd.setText(n.replaceAll("[^\\d]", ""));
+            }
+        });
+
+        content.getChildren().addAll(lblNome, tfNome, lblQtd, tfQtd);
+        dialog.getDialogPane().setContent(content);
+
+        ComboBox<ProdutoSubcategoria> finalCbSubCor = cbSubCor;
+        Node okButton = dialog.getDialogPane().lookupButton(btnOk);
+        if (okButton != null) {
+            Runnable atualizarBotaoOk = () -> okButton.setDisable(
+                    tfNome.getText() == null || tfNome.getText().trim().isEmpty()
+                            || (!subcategoriasDoProduto.isEmpty()
+                                    && (finalCbSubCor == null || finalCbSubCor.getValue() == null)));
+            atualizarBotaoOk.run();
+            tfNome.textProperty().addListener((obs, o, n) -> atualizarBotaoOk.run());
+            if (finalCbSubCor != null) {
+                finalCbSubCor.valueProperty().addListener((obs, o, n) -> atualizarBotaoOk.run());
+            }
+        }
+
+        Platform.runLater(tfNome::requestFocus);
+
+        dialog.setResultConverter(bt -> {
+            if (bt == btnOk) {
+                String n = tfNome.getText() != null ? tfNome.getText().trim().toUpperCase() : "";
+                if (n.isEmpty()) return null;
+                int q = 0;
+                try {
+                    if (tfQtd.getText() != null && !tfQtd.getText().trim().isEmpty()) {
+                        q = Integer.parseInt(tfQtd.getText().trim());
+                    }
+                } catch (NumberFormatException ignored) {}
+                ProdutoSubcategoria subSel = finalCbSubCor != null ? finalCbSubCor.getValue() : null;
+                return new NovaCorInput(n, Math.max(0, q), subSel);
+            }
+            return null;
+        });
+
+        Optional<NovaCorInput> result = dialog.showAndWait();
+        if (result.isPresent()) {
+            NovaCorInput input = result.get();
+            String nomeCor = input.nomeCor();
+            ProdutoSubcategoria subEscolhida = input.subcategoria();
+            Integer subId = subEscolhida != null ? subEscolhida.getId() : null;
+            String descCor = subEscolhida != null
+                    ? (nomeCor + " (" + subEscolhida.getNomeSubcategoria() + ")")
+                    : nomeCor;
+
             Optional<String> optResp = obterResponsavelAuxiliar(
                     "Responsável pelo Cadastro da Cor",
-                    "Informe quem está cadastrando a cor '" + nomeCor + "':"
+                    "Informe quem está cadastrando a cor '" + descCor + "':"
             );
             if (optResp.isEmpty()) {
                 return;
@@ -1428,23 +1554,36 @@ public class ProductDetailController {
             String responsavel = optResp.get();
 
             try {
-                boolean ok = produtoCorDAO.addCor(produto.getId(), nomeCor, 0, responsavel);
+                boolean ok = produtoCorDAO.addCor(produto.getId(), subId, nomeCor, input.qtdInicial(), responsavel);
                 if (ok) {
+                    int novoTotal = produtoCorDAO.sincronizarEstoquesSubcategoriasEProduto(produto.getId());
+                    produto.setQuantidade(novoTotal);
+                    this.estoqueInicialProduto = novoTotal;
+                    this.estoqueInicial = novoTotal;
+
+                    if (subEscolhida != null) {
+                        this.subcategoriaAtiva = subEscolhida;
+                    }
+
                     List<ProdutoCor> cores = produtoCorDAO.findByProdutoId(produto.getId());
                     for (ProdutoCor c : cores) {
-                        if (c.getNomeCor().equalsIgnoreCase(nomeCor)) {
+                        if (c.getNomeCor().equalsIgnoreCase(nomeCor) && java.util.Objects.equals(c.getSubcategoriaId(), subId)) {
                             this.corAtiva = c;
                             break;
                         }
                     }
+                    carregarSubcategoriasProduto();
                     carregarCoresProduto();
                     carregarHistorico();
                     notificarAtualizacao();
-                    mostrarAlerta(Alert.AlertType.INFORMATION, "Sucesso", "Cor '" + nomeCor + "' cadastrada com sucesso!");
+                    mostrarAlerta(Alert.AlertType.INFORMATION, "Sucesso", "Cor '" + descCor + "' cadastrada com sucesso!");
                 }
             } catch (SQLException e) {
                 if (e.getMessage() != null && e.getMessage().contains("UNIQUE")) {
-                    mostrarAlerta(Alert.AlertType.WARNING, "Cor Duplicada", "Esta cor já está cadastrada para este produto.");
+                    String msgDup = subEscolhida != null
+                            ? "A cor '" + nomeCor + "' já está cadastrada na subcategoria '" + subEscolhida.getNomeSubcategoria() + "'."
+                            : "Esta cor já está cadastrada para este produto.";
+                    mostrarAlerta(Alert.AlertType.WARNING, "Cor Duplicada", msgDup);
                 } else {
                     LOGGER.log(Level.SEVERE, "Erro ao adicionar cor.", e);
                     mostrarAlerta(Alert.AlertType.ERROR, "Erro", "Falha ao cadastrar cor: " + e.getMessage());
@@ -1476,18 +1615,39 @@ public class ProductDetailController {
             controller.setDialogStage(colorStage);
             controller.setProdutoCorDAO(produtoCorDAO);
             controller.setProdutoDAO(produtoDAO);
+            controller.setProdutoSubcategoriaDAO(produtoSubcategoriaDAO);
+            controller.setSubcategoriaInicial(subcategoriaAtiva);
             controller.setProduto(produto);
+            if (responsavelEdicaoSelecionado != null && !responsavelEdicaoSelecionado.isBlank()) {
+                controller.selecionarOperadorRapido(responsavelEdicaoSelecionado);
+            }
             controller.configurarAtalhosTeclado(root);
 
-            controller.setOnCorSelecionadaCallback(cor -> this.corAtiva = cor);
+            controller.setOnCorSelecionadaCallback(cor -> {
+                this.corAtiva = cor;
+                if (cor != null) {
+                    if (cor.getSubcategoriaId() != null) {
+                        for (ProdutoSubcategoria s : subcategoriasDoProduto) {
+                            if (java.util.Objects.equals(s.getId(), cor.getSubcategoriaId())) {
+                                this.subcategoriaAtiva = s;
+                                break;
+                            }
+                        }
+                    } else if (subcategoriasDoProduto.size() > 1) {
+                        this.subcategoriaAtiva = null;
+                    }
+                }
+            });
 
             controller.setOnModificacaoCallback(() -> {
+                carregarSubcategoriasProduto();
                 carregarCoresProduto();
                 carregarHistorico();
                 notificarAtualizacao();
             });
 
             colorStage.showAndWait();
+            carregarSubcategoriasProduto();
             carregarCoresProduto();
             carregarHistorico();
             notificarAtualizacao();
@@ -1571,7 +1731,8 @@ public class ProductDetailController {
 
             try {
                 int qtdInicial = 0;
-                if (subcategoriasDoProduto.isEmpty() && produto != null && produto.getQuantidade() != null && produto.getQuantidade() > 0) {
+                if (subcategoriasDoProduto.isEmpty() && todasCoresDoProduto.isEmpty()
+                        && produto != null && produto.getQuantidade() != null && produto.getQuantidade() > 0) {
                     qtdInicial = produto.getQuantidade();
                 }
 
@@ -1585,11 +1746,10 @@ public class ProductDetailController {
                     if (txtSubcategoria != null) {
                         txtSubcategoria.setText(nomeSub);
                     }
-                    if (qtdInicial > 0) {
-                        produto.setQuantidade(qtdInicial);
-                        this.estoqueInicialProduto = qtdInicial;
-                        this.estoqueInicial = qtdInicial;
-                    }
+                    int totalConsolidado = produtoCorDAO.sincronizarEstoquesSubcategoriasEProduto(produto.getId());
+                    produto.setQuantidade(totalConsolidado);
+                    this.estoqueInicialProduto = totalConsolidado;
+                    this.estoqueInicial = totalConsolidado;
                     produtoDAO.updateSemHistorico(produto);
 
                     List<ProdutoSubcategoria> subs = produtoSubcategoriaDAO.findByProdutoId(produto.getId());
@@ -1599,7 +1759,12 @@ public class ProductDetailController {
                             break;
                         }
                     }
+                    if (this.subcategoriaAtiva != null && this.corAtiva != null
+                            && !corPertenceASubcategoria(this.corAtiva, this.subcategoriaAtiva)) {
+                        this.corAtiva = null;
+                    }
                     carregarSubcategoriasProduto();
+                    carregarCoresProduto();
                     carregarHistorico();
                     notificarAtualizacao();
                     mostrarAlerta(Alert.AlertType.INFORMATION, "Sucesso", "Subcategoria '" + nomeSub + "' cadastrada e vinculada ao produto com sucesso!");
@@ -1637,8 +1802,12 @@ public class ProductDetailController {
 
             controller.setDialogStage(subStage);
             controller.setProdutoSubcategoriaDAO(produtoSubcategoriaDAO);
+            controller.setProdutoCorDAO(produtoCorDAO);
             controller.setProdutoDAO(produtoDAO);
             controller.setProduto(produto);
+            if (responsavelEdicaoSelecionado != null && !responsavelEdicaoSelecionado.isBlank()) {
+                controller.selecionarOperadorRapido(responsavelEdicaoSelecionado);
+            }
 
             controller.setOnSubcategoriaSelecionadaCallback(sub -> {
                 this.subcategoriaAtiva = sub;
@@ -1647,12 +1816,14 @@ public class ProductDetailController {
 
             controller.setOnModificacaoCallback(() -> {
                 carregarSubcategoriasProduto();
+                carregarCoresProduto();
                 carregarHistorico();
                 notificarAtualizacao();
             });
 
             subStage.showAndWait();
             carregarSubcategoriasProduto();
+            carregarCoresProduto();
             carregarHistorico();
             notificarAtualizacao();
         } catch (Exception e) {
@@ -1848,25 +2019,26 @@ public class ProductDetailController {
     private void handleIncrement() {
         if (!coresDoProduto.isEmpty() && corAtiva == null) {
             mostrarAlerta(Alert.AlertType.WARNING, "Seleção Necessária",
-                    "Este produto possui controle por cores.\nSelecione uma cor no menu para alterar a quantidade.");
+                    "Selecione uma cor no menu para alterar a quantidade.");
             return;
         }
-        if (!subcategoriasDoProduto.isEmpty() && subcategoriaAtiva == null) {
+        if (!subcategoriasDoProduto.isEmpty() && subcategoriaAtiva == null && corAtiva == null) {
             mostrarAlerta(Alert.AlertType.WARNING, "Seleção Necessária",
-                    "Este produto possui controle por subcategorias.\nSelecione uma subcategoria no menu para alterar a quantidade.");
+                    "Este produto possui controle por subcategorias.\nSelecione uma subcategoria ou cor específica para alterar a quantidade.");
             return;
         }
         int atual = parseQuantidadeAtual();
         int novo = atual + 1;
         setQuantidadeDisplay(novo);
         atualizarFeedbackDelta(novo);
-        if (corAtiva != null && subcategoriaAtiva != null) {
-            atualizarStatusPendente("Alteração pendente (" + corAtiva.getNomeCor() + " - " + subcategoriaAtiva.getNomeSubcategoria() + ")");
+        String nomeSubCor = obterNomeSubcategoriaEfetiva(corAtiva);
+        if (corAtiva != null && nomeSubCor != null) {
+            atualizarStatusPendente("Alteração pendente (" + corAtiva.getNomeCor() + " - " + nomeSubCor + ")");
         } else if (corAtiva != null) {
             atualizarStatusPendente("Alteração pendente (" + corAtiva.getNomeCor() + ")");
         } else if (subcategoriaAtiva != null) {
             atualizarStatusPendente("Alteração pendente (" + subcategoriaAtiva.getNomeSubcategoria() + ")");
-        } else if (coresDoProduto.isEmpty() && subcategoriasDoProduto.isEmpty()) {
+        } else if (todasCoresDoProduto.isEmpty() && subcategoriasDoProduto.isEmpty()) {
             atualizarStatusPendente("Alteração pendente");
         }
     }
@@ -1875,12 +2047,12 @@ public class ProductDetailController {
     private void handleDecrement() {
         if (!coresDoProduto.isEmpty() && corAtiva == null) {
             mostrarAlerta(Alert.AlertType.WARNING, "Seleção Necessária",
-                    "Este produto possui controle por cores.\nSelecione uma cor no menu para alterar a quantidade.");
+                    "Selecione uma cor no menu para alterar a quantidade.");
             return;
         }
-        if (!subcategoriasDoProduto.isEmpty() && subcategoriaAtiva == null) {
+        if (!subcategoriasDoProduto.isEmpty() && subcategoriaAtiva == null && corAtiva == null) {
             mostrarAlerta(Alert.AlertType.WARNING, "Seleção Necessária",
-                    "Este produto possui controle por subcategorias.\nSelecione uma subcategoria no menu para alterar a quantidade.");
+                    "Este produto possui controle por subcategorias.\nSelecione uma subcategoria ou cor específica para alterar a quantidade.");
             return;
         }
         int atual = parseQuantidadeAtual();
@@ -1888,13 +2060,14 @@ public class ProductDetailController {
             int novo = atual - 1;
             setQuantidadeDisplay(novo);
             atualizarFeedbackDelta(novo);
-            if (corAtiva != null && subcategoriaAtiva != null) {
-                atualizarStatusPendente("Alteração pendente (" + corAtiva.getNomeCor() + " - " + subcategoriaAtiva.getNomeSubcategoria() + ")");
+            String nomeSubCor = obterNomeSubcategoriaEfetiva(corAtiva);
+            if (corAtiva != null && nomeSubCor != null) {
+                atualizarStatusPendente("Alteração pendente (" + corAtiva.getNomeCor() + " - " + nomeSubCor + ")");
             } else if (corAtiva != null) {
                 atualizarStatusPendente("Alteração pendente (" + corAtiva.getNomeCor() + ")");
             } else if (subcategoriaAtiva != null) {
                 atualizarStatusPendente("Alteração pendente (" + subcategoriaAtiva.getNomeSubcategoria() + ")");
-            } else if (coresDoProduto.isEmpty() && subcategoriasDoProduto.isEmpty()) {
+            } else if (todasCoresDoProduto.isEmpty() && subcategoriasDoProduto.isEmpty()) {
                 atualizarStatusPendente("Alteração pendente");
             }
         }
@@ -1958,34 +2131,27 @@ public class ProductDetailController {
         // Se estiver editando uma cor específica
         if (corAtiva != null) {
             try {
-                produtoCorDAO.updateQuantidade(corAtiva.getId(), qtdFinal, "Modificação de estoque [" + corAtiva.getNomeCor() + "]", responsavel);
+                produtoCorDAO.updateQuantidade(corAtiva.getId(), qtdFinal, null, responsavel);
                 corAtiva.setQuantidade(qtdFinal);
                 this.estoqueInicialCor = qtdFinal;
 
-                // Recalcula total do produto
-                int totalQtd = produtoCorDAO.getTotalQuantidadeCores(produto.getId());
+                // Sincroniza todas as subcategorias com cores vinculadas e recalcula o total real do produto
+                int totalQtd = produtoCorDAO.sincronizarEstoquesSubcategoriasEProduto(produto.getId());
                 produto.setQuantidade(totalQtd);
                 this.estoqueInicialProduto = totalQtd;
                 this.estoqueInicial = totalQtd;
 
-                // Se o produto possui exatamente 1 subcategoria, mantém a quantidade dela sincronizada com o total de cores
-                if (subcategoriasDoProduto.size() == 1) {
-                    ProdutoSubcategoria subUnica = subcategoriasDoProduto.get(0);
-                    if (subUnica.getQuantidade() != totalQtd) {
-                        subUnica.setQuantidade(totalQtd);
-                        produtoSubcategoriaDAO.updateQuantidadeSemHistorico(subUnica.getId(), totalQtd);
-                    }
-                }
+                String nomeSubEfetiva = obterNomeSubcategoriaEfetiva(corAtiva);
 
                 produto.setNome(txtNome.getText().trim());
                 produto.setCodigoLoja(txtCodigoLoja.getText().trim());
                 if (txtGrupo != null) {
                     produto.setGrupo(txtGrupo.getText() != null && !txtGrupo.getText().trim().isEmpty() ? txtGrupo.getText().trim() : "GERAL");
                 }
-                if (subcategoriaAtiva != null) {
-                    produto.setSubcategoria(subcategoriaAtiva.getNomeSubcategoria());
+                if (nomeSubEfetiva != null) {
+                    produto.setSubcategoria(nomeSubEfetiva);
                     if (txtSubcategoria != null) {
-                        txtSubcategoria.setText(subcategoriaAtiva.getNomeSubcategoria());
+                        txtSubcategoria.setText(nomeSubEfetiva);
                     }
                 } else if (txtSubcategoria != null) {
                     produto.setSubcategoria(txtSubcategoria.getText().trim());
@@ -1995,17 +2161,17 @@ public class ProductDetailController {
                 produto.setLocalizacao(txtLocalizacao.getText().trim());
                 produto.setUrlImagem(txtUrlImagem.getText().trim());
                 produto.setDescricaoBreve(txtDescricaoBreve.getText().trim());
-                produto.setTemSubcategorias(chkPossuiSubcategorias != null && chkPossuiSubcategorias.isSelected());
+                produto.setTemSubcategorias((chkPossuiSubcategorias != null && chkPossuiSubcategorias.isSelected()) || !subcategoriasDoProduto.isEmpty());
 
                 produtoDAO.updateSemHistorico(produto);
                 String msgSucesso = "Estoque da cor '" + corAtiva.getNomeCor() + "'" +
-                        (subcategoriaAtiva != null ? " (" + subcategoriaAtiva.getNomeSubcategoria() + ")" : "") +
+                        (nomeSubEfetiva != null ? " (" + nomeSubEfetiva + ")" : "") +
                         " e dados salvos no SQLite!";
                 mostrarAlerta(Alert.AlertType.INFORMATION, "Sucesso", msgSucesso);
 
                 atualizarStatusSincronizado();
-                carregarCoresProduto();
                 carregarSubcategoriasProduto();
+                carregarCoresProduto();
                 carregarHistorico();
                 notificarAtualizacao();
                 fecharModal();
@@ -2016,15 +2182,15 @@ public class ProductDetailController {
             return;
         }
 
-        // Se estiver editando uma subcategoria específica (apenas produtos SEM cores cadastradas)
+        // Se estiver editando uma subcategoria específica que NÃO possui cores vinculadas a ela
         if (subcategoriaAtiva != null && coresDoProduto.isEmpty()) {
             try {
                 produtoSubcategoriaDAO.updateQuantidade(subcategoriaAtiva.getId(), qtdFinal, "Modificação de estoque [" + subcategoriaAtiva.getNomeSubcategoria() + "]", responsavel);
                 subcategoriaAtiva.setQuantidade(qtdFinal);
                 this.estoqueInicialSubcategoria = qtdFinal;
 
-                // Recalcula total do produto
-                int totalQtd = produtoSubcategoriaDAO.getTotalQuantidadeSubcategorias(produto.getId());
+                // Recalcula total consolidado do produto (somando subcategorias diretas + subcategorias com cores)
+                int totalQtd = produtoCorDAO.sincronizarEstoquesSubcategoriasEProduto(produto.getId());
                 produto.setQuantidade(totalQtd);
                 this.estoqueInicialProduto = totalQtd;
                 this.estoqueInicial = totalQtd;
@@ -2049,8 +2215,8 @@ public class ProductDetailController {
                 mostrarAlerta(Alert.AlertType.INFORMATION, "Sucesso", "Estoque da subcategoria '" + subcategoriaAtiva.getNomeSubcategoria() + "' e dados salvos no SQLite!");
 
                 atualizarStatusSincronizado();
-                carregarCoresProduto();
                 carregarSubcategoriasProduto();
+                carregarCoresProduto();
                 carregarHistorico();
                 notificarAtualizacao();
                 fecharModal();
@@ -2061,7 +2227,7 @@ public class ProductDetailController {
             return;
         }
 
-        // Caso padrão (Estoque Geral)
+        // Caso padrão (Estoque Geral ou salvando apenas dados cadastrais de produto com variações)
         produto.setNome(txtNome.getText().trim());
         produto.setCodigoLoja(txtCodigoLoja.getText().trim());
         if (txtGrupo != null) {
@@ -2074,32 +2240,19 @@ public class ProductDetailController {
         produto.setPrecoPrazo(Double.parseDouble(txtPrecoPrazo.getText().trim().replace(",", ".")));
         produto.setLocalizacao(txtLocalizacao.getText().trim());
 
-        // Se o produto possui cores mas nenhuma cor está selecionada, preserva o estoque real calculado das cores
-        if (produto.getId() != null && !coresDoProduto.isEmpty() && corAtiva == null) {
+        // Se o produto possui cores ou subcategorias mas nenhuma variação específica está selecionada, preserva o estoque consolidado
+        if (produto.getId() != null && (!todasCoresDoProduto.isEmpty() || !subcategoriasDoProduto.isEmpty()) && corAtiva == null) {
             try {
-                int totalCores = produtoCorDAO.getTotalQuantidadeCores(produto.getId());
-                produto.setQuantidade(totalCores);
-                qtdFinal = totalCores;
-                if (subcategoriasDoProduto.size() == 1) {
-                    ProdutoSubcategoria subUnica = subcategoriasDoProduto.get(0);
-                    if (subUnica.getQuantidade() != totalCores) {
-                        subUnica.setQuantidade(totalCores);
-                        produtoSubcategoriaDAO.updateQuantidadeSemHistorico(subUnica.getId(), totalCores);
-                    }
-                }
-            } catch (SQLException ignored) {}
-        } else if (produto.getId() != null && !subcategoriasDoProduto.isEmpty() && subcategoriaAtiva == null) {
-            try {
-                int totalSubs = produtoSubcategoriaDAO.getTotalQuantidadeSubcategorias(produto.getId());
-                produto.setQuantidade(totalSubs);
-                qtdFinal = totalSubs;
+                int totalConsolidado = produtoCorDAO.sincronizarEstoquesSubcategoriasEProduto(produto.getId());
+                produto.setQuantidade(totalConsolidado);
+                qtdFinal = totalConsolidado;
             } catch (SQLException ignored) {}
         } else {
             produto.setQuantidade(qtdFinal);
         }
         produto.setUrlImagem(txtUrlImagem.getText().trim());
         produto.setDescricaoBreve(txtDescricaoBreve.getText().trim());
-        produto.setTemSubcategorias(chkPossuiSubcategorias != null && chkPossuiSubcategorias.isSelected());
+        produto.setTemSubcategorias((chkPossuiSubcategorias != null && chkPossuiSubcategorias.isSelected()) || !subcategoriasDoProduto.isEmpty());
 
         try {
             if (produto.getId() == null) {
@@ -2118,7 +2271,7 @@ public class ProductDetailController {
                 }
                 mostrarAlerta(Alert.AlertType.INFORMATION, "Sucesso", "Produto cadastrado com sucesso!");
             } else {
-                if ((!coresDoProduto.isEmpty() && corAtiva == null) || (!subcategoriasDoProduto.isEmpty() && subcategoriaAtiva == null)) {
+                if ((!todasCoresDoProduto.isEmpty() && corAtiva == null) || (!subcategoriasDoProduto.isEmpty() && subcategoriaAtiva == null)) {
                     produtoDAO.updateSemHistorico(produto);
                 } else {
                     produtoDAO.update(produto, responsavel, "Modificação de estoque");
@@ -2129,8 +2282,8 @@ public class ProductDetailController {
                 mostrarAlerta(Alert.AlertType.INFORMATION, "Sucesso", "Alterações salvas no SQLite!");
             }
             atualizarStatusSincronizado();
-            carregarCoresProduto();
             carregarSubcategoriasProduto();
+            carregarCoresProduto();
             carregarHistorico();
             notificarAtualizacao();
             fecharModal();
