@@ -309,25 +309,27 @@ public class ProductColorsController {
                     setStyle("");
                 } else {
                     int idx = getIndex();
-                    int qtd = (idx >= 0 && idx < getTableView().getItems().size())
-                            ? getTableView().getItems().get(idx).getQuantidade()
-                            : 0;
+                    ProdutoCor cor = (idx >= 0 && idx < getTableView().getItems().size())
+                            ? getTableView().getItems().get(idx)
+                            : null;
                     setText(item);
-                    setStyle("-fx-font-weight: bold; -fx-text-fill: " + StockThresholdManager.getInstance().getCorTextoEstoque(qtd) + ";");
+                    setStyle("-fx-font-weight: bold; -fx-text-fill: " + StockThresholdManager.getInstance().getCorTextoEstoque(cor, produto) + ";");
                 }
             }
         });
 
         colStatusCor.setCellValueFactory(cell -> new SimpleStringProperty(
-                StockThresholdManager.getInstance().getStatusTexto(cell.getValue().getQuantidade())
+                StockThresholdManager.getInstance().getStatusTexto(cell.getValue(), produto)
         ));
         colStatusCor.setCellFactory(column -> new TableCell<>() {
             private final Label badge = new Label();
+            private final Tooltip tip = new Tooltip();
             private final HBox box = new HBox(badge);
 
             {
                 box.setAlignment(Pos.CENTER);
                 setAlignment(Pos.CENTER);
+                badge.setTooltip(tip);
             }
 
             @Override
@@ -338,11 +340,19 @@ public class ProductColorsController {
                     setText(null);
                 } else {
                     int idx = getIndex();
-                    int qtd = (idx >= 0 && idx < getTableView().getItems().size())
-                            ? getTableView().getItems().get(idx).getQuantidade()
-                            : 0;
+                    ProdutoCor cor = (idx >= 0 && idx < getTableView().getItems().size())
+                            ? getTableView().getItems().get(idx)
+                            : null;
+                    StockThresholdManager tm = StockThresholdManager.getInstance();
                     badge.setText(item);
-                    badge.getStyleClass().setAll("label", StockThresholdManager.getInstance().getBadgeStyleClass(qtd));
+                    badge.getStyleClass().setAll("label", tm.getBadgeStyleClass(cor, produto));
+                    String origem = (cor != null && cor.hasLimiteEstoquePersonalizado())
+                            ? "Limite próprio desta cor: "
+                            : ((produto != null && produto.hasLimiteEstoquePersonalizado()) ? "Limite do produto: " : "Padrão global: ");
+                    tip.setText(origem + StockThresholdManager.formatarResumoLimites(
+                            tm.getLimiteRuimEfetivo(cor, produto),
+                            tm.getLimiteBaixoEfetivo(cor, produto),
+                            tm.getLimiteBomEfetivo(cor, produto)));
                     setGraphic(box);
                     setText(null);
                 }
@@ -352,14 +362,29 @@ public class ProductColorsController {
         colAcoesCor.setCellFactory(column -> new TableCell<>() {
             private final Button btnMinus = new Button("-");
             private final Button btnPlus = new Button("+");
+            private final Button btnLimites = new Button("Limites");
             private final Button btnExcluir = new Button("Excluir");
-            private final HBox container = new HBox(6, btnMinus, btnPlus, btnExcluir);
+            private final HBox container = new HBox(5, btnMinus, btnPlus, btnLimites, btnExcluir);
 
             {
                 container.setAlignment(Pos.CENTER);
                 btnMinus.setStyle("-fx-background-color: #E2E8F0; -fx-font-weight: bold; -fx-padding: 3px 8px; -fx-cursor: hand; -fx-background-radius: 4px;");
                 btnPlus.setStyle("-fx-background-color: #DBEAFE; -fx-text-fill: #1E40AF; -fx-font-weight: bold; -fx-padding: 3px 8px; -fx-cursor: hand; -fx-background-radius: 4px;");
+                btnLimites.setStyle("-fx-background-color: #FFF7ED; -fx-text-fill: #C2410C; -fx-border-color: #FDBA74; -fx-border-radius: 4px; -fx-font-weight: bold; -fx-font-size: 10px; -fx-padding: 3px 7px; -fx-cursor: hand; -fx-background-radius: 4px;");
+                btnLimites.setTooltip(new Tooltip("Definir limites individuais (Verde / Laranja / Vermelho) para esta cor"));
                 btnExcluir.setStyle("-fx-background-color: #FEE2E2; -fx-text-fill: #DC2626; -fx-font-weight: bold; -fx-font-size: 10px; -fx-padding: 4px 8px; -fx-cursor: hand; -fx-background-radius: 4px;");
+
+                btnLimites.setOnAction(e -> {
+                    ProdutoCor cor = getItemCor();
+                    if (cor != null) {
+                        javafx.stage.Window owner = stage != null ? stage : (tblCores != null && tblCores.getScene() != null ? tblCores.getScene().getWindow() : null);
+                        StockThresholdManager.getInstance().abrirModalLimitesCor(owner, produto, cor, produtoCorDAO, () -> {
+                            recarregarCores();
+                            if (tblCores != null) tblCores.refresh();
+                            if (onModificacaoCallback != null) onModificacaoCallback.run();
+                        });
+                    }
+                });
 
                 btnMinus.setOnAction(e -> {
                     ProdutoCor cor = getItemCor();

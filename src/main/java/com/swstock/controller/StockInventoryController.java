@@ -280,8 +280,43 @@ public class StockInventoryController {
                 } else {
                     setText(item + " un.");
                     setAlignment(Pos.CENTER);
-                    setStyle("-fx-font-weight: bold; -fx-text-fill: "
-                            + com.swstock.util.StockThresholdManager.getInstance().getCorTextoEstoque(item) + ";");
+                    Produto prodRow = null;
+                    ProdutoCor corRow = null;
+                    int idx = getIndex();
+                    if (idx >= 0 && idx < getTableView().getItems().size()) {
+                        ItemLevantamento rowItem = getTableView().getItems().get(idx);
+                        Integer pid = rowItem.getProdutoId();
+                        if (pid != null) {
+                            for (Produto p : produtosBaseCarregados) {
+                                if (pid.equals(p.getId())) {
+                                    prodRow = p;
+                                    break;
+                                }
+                            }
+                            String nomeCorRow = rowItem.getCor();
+                            String nomeSubRow = rowItem.getSubcategoria();
+                            if (nomeCorRow != null && !nomeCorRow.isBlank()
+                                    && !"ÚNICA".equalsIgnoreCase(nomeCorRow)
+                                    && !"PADRÃO".equalsIgnoreCase(nomeCorRow)) {
+                                List<ProdutoCor> coresDoProd = mapaCores.get(pid);
+                                if (coresDoProd != null) {
+                                    for (ProdutoCor c : coresDoProd) {
+                                        boolean mesmoNome = nomeCorRow.equalsIgnoreCase(c.getNomeCor());
+                                        boolean mesmaSub = (c.getNomeSubcategoria() == null || c.getNomeSubcategoria().isBlank())
+                                                || (nomeSubRow != null && nomeSubRow.equalsIgnoreCase(c.getNomeSubcategoria()));
+                                        if (mesmoNome && mesmaSub) {
+                                            corRow = c;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    String corTexto = corRow != null
+                            ? com.swstock.util.StockThresholdManager.getInstance().getCorTextoEstoque(corRow, prodRow)
+                            : com.swstock.util.StockThresholdManager.getInstance().getCorTextoEstoque(item, prodRow);
+                    setStyle("-fx-font-weight: bold; -fx-text-fill: " + corTexto + ";");
                 }
             }
         });

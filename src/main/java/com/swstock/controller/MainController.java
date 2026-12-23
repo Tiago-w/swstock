@@ -89,12 +89,16 @@ public class MainController {
     @FXML private Label lblKpiZerado;
     @FXML private Label lblKpiSubDisponivel;
     @FXML private Label lblKpiSubBaixo;
+    @FXML private Label lblKpiSubRuim;
     @FXML private Button btnCoresEstoque;
     @FXML private Button btnCoresEstoqueSidebar;
 
     private final ProdutoDAO produtoDAO = new ProdutoDAO();
+    private final com.swstock.database.ProdutoCorDAO produtoCorDAO = new com.swstock.database.ProdutoCorDAO(produtoDAO.getDatabaseManager());
+    private final com.swstock.database.ProdutoSubcategoriaDAO produtoSubcategoriaDAO = new com.swstock.database.ProdutoSubcategoriaDAO(produtoDAO.getDatabaseManager());
     private final XmlService xmlService = new XmlService(produtoDAO);
     private final ObservableList<Produto> produtosList = FXCollections.observableArrayList();
+    private final java.util.Map<Integer, com.swstock.util.StockThresholdManager.ResumoEstoqueProduto> resumosEstoquePorProduto = new java.util.HashMap<>();
 
     private String localizacaoFiltroAtiva = null;
     private String kpiFiltroAtivo = "TODOS";
@@ -114,7 +118,7 @@ public class MainController {
         configurarBadgeResponsavel();
         configurarTabela();
         configurarBuscaInstantanea();
-        com.swstock.util.StockThresholdManager.getInstance().limiteEstoqueBaixoProperty().addListener((obs, o, n) -> {
+        com.swstock.util.StockThresholdManager.getInstance().versaoLimitesProperty().addListener((obs, o, n) -> {
             carregarProdutos();
             if (tblProdutos != null) {
                 tblProdutos.refresh();
@@ -154,7 +158,7 @@ public class MainController {
     @FXML
     private void handleConfigurarCoresEstoque() {
         javafx.stage.Window owner = rootPane != null && rootPane.getScene() != null ? rootPane.getScene().getWindow() : null;
-        com.swstock.util.StockThresholdManager.getInstance().abrirModalConfiguracao(owner, () -> {
+        com.swstock.util.StockThresholdManager.getInstance().abrirModalConfiguracao(owner, produtoDAO, () -> {
             carregarProdutos();
             if (tblProdutos != null) {
                 tblProdutos.refresh();
@@ -302,10 +306,12 @@ public class MainController {
         colQuantidade.setCellValueFactory(cell -> new SimpleObjectProperty<>(cell.getValue()));
         colQuantidade.setCellFactory(column -> new TableCell<Produto, Produto>() {
             private final Label badge = new Label();
+            private final Tooltip badgeTooltip = new Tooltip();
             private final HBox container = new HBox(badge);
 
             {
                 container.setAlignment(Pos.CENTER);
+                badge.setTooltip(badgeTooltip);
             }
 
             @Override
@@ -316,9 +322,14 @@ public class MainController {
                     setGraphic(null);
                 } else {
                     int qtd = p.getQuantidade() != null ? p.getQuantidade() : 0;
-                    badge.setText(qtd + " un.");
-                    badge.getStyleClass().setAll("label",
-                            com.swstock.util.StockThresholdManager.getInstance().getBadgeStyleClass(qtd));
+                    com.swstock.util.StockThresholdManager tm = com.swstock.util.StockThresholdManager.getInstance();
+                    com.swstock.util.StockThresholdManager.ResumoEstoqueProduto resumo =
+                            (p.getId() != null && resumosEstoquePorProduto.containsKey(p.getId()))
+                                    ? resumosEstoquePorProduto.get(p.getId())
+                                    : tm.avaliarProduto(p, null, null);
+                    badge.setText(resumo.formatarTextoBadge(qtd));
+                    badge.getStyleClass().setAll("label", resumo.getBadgeStyleClass());
+                    badgeTooltip.setText(resumo.formatarTooltip(p, tm));
                     setGraphic(container);
                     setText(null);
                     setAlignment(Pos.CENTER);
@@ -438,20 +449,47 @@ public class MainController {
         try {
             String termo = txtSearch.getText();
             List<Produto> listaBase = produtoDAO.findByFilter(termo, localizacaoFiltroAtiva);
-            int limiteBaixo = com.swstock.util.StockThresholdManager.getInstance().getLimiteEstoqueBaixo();
+            com.swstock.util.StockThresholdManager tm = com.swstock.util.StockThresholdManager.getInstance();
+            int limiteRuim = tm.getLimiteEstoqueRuim();
+            int limiteBaixo = tm.getLimiteEstoqueBaixo();
+            int limiteBom = tm.getLimiteEstoqueBom();
 
             if (lblKpiSubDisponivel != null) {
-                lblKpiSubDisponivel.setText(limiteBaixo > 0
-                        ? "Estoque regular (> " + limiteBaixo + " un.)"
-                        : "Estoque regular (≥ 1 un.)");
+                lblKpiSubDisponivel.setText("Padrão: ≥ " + limiteBom + " un.");
             }
             if (lblKpiSubBaixo != null) {
-                lblKpiSubBaixo.setText(limiteBaixo > 0
-                        ? (limiteBaixo == 1 ? "Atenção (1 un.)" : "Atenção (1 a " + limiteBaixo + " un.)")
-                        : "Alerta laranja desativado (0)");
+                int fimLaranja = limiteBom - 1;
+                if (fimLaranja > limiteRuim) {
+                    int inicio = limiteRuim + 1;
+                    lblKpiSubBaixo.setText(inicio == fimLaranja
+                            ? "Padrão: " + fimLaranja + " un."
+                            : "Padrão: " + inicio + " a " + fimLaranja + " un.");
+                } else {
+                    lblKpiSubBaixo.setText("Laranja desativado no padrão");
+                }
+            }
+            if (lblKpiSubRuim != null) {
+                lblKpiSubRuim.setText(limiteRuim == 0
+                        ? "Padrão: 0 un. (ou cor zerada)"
+                        : "Padrão: 0 a " + limiteRuim + " un.");
             }
 
-            // Atualiza os KPIs de resumo sobre o conjunto filtrado por busca/localização
+            // Carrega cores e subcategorias em lote (2 consultas rápidas) para avaliar produtos com múltiplas cores por variação
+            java.util.Map<Integer, List<com.swstock.model.ProdutoCor>> mapaCores = java.util.Collections.emptyMap();
+            java.util.Map<Integer, List<com.swstock.model.ProdutoSubcategoria>> mapaSubs = java.util.Collections.emptyMap();
+            try {
+                mapaCores = produtoCorDAO.getAllCoresAgrupadas();
+            } catch (SQLException ex) {
+                LOGGER.log(Level.WARNING, "Aviso ao carregar cores agrupadas para avaliação de estoque.", ex);
+            }
+            try {
+                mapaSubs = produtoSubcategoriaDAO.getAllSubcategoriasAgrupadas();
+            } catch (SQLException ex) {
+                LOGGER.log(Level.WARNING, "Aviso ao carregar subcategorias agrupadas para avaliação de estoque.", ex);
+            }
+
+            // Atualiza os KPIs de resumo avaliando cada produto (e cada cor/variação individualmente quando existir)
+            resumosEstoquePorProduto.clear();
             int totalUnidadesBase = 0;
             int disponiveis = 0;
             int baixo = 0;
@@ -459,12 +497,16 @@ public class MainController {
             for (Produto p : listaBase) {
                 int q = p.getQuantidade() != null ? p.getQuantidade() : 0;
                 totalUnidadesBase += q;
-                if (q == 0) {
-                    zerado++;
-                } else if (limiteBaixo > 0 && q <= limiteBaixo) {
-                    baixo++;
-                } else {
-                    disponiveis++;
+                List<com.swstock.model.ProdutoCor> coresProd = p.getId() != null ? mapaCores.get(p.getId()) : null;
+                List<com.swstock.model.ProdutoSubcategoria> subsProd = p.getId() != null ? mapaSubs.get(p.getId()) : null;
+                com.swstock.util.StockThresholdManager.ResumoEstoqueProduto resumo = tm.avaliarProduto(p, coresProd, subsProd);
+                if (p.getId() != null) {
+                    resumosEstoquePorProduto.put(p.getId(), resumo);
+                }
+                switch (resumo.nivelGeral()) {
+                    case RUIM -> zerado++;
+                    case BAIXO -> baixo++;
+                    case BOM -> disponiveis++;
                 }
             }
             if (lblKpiTotalUnidades != null) lblKpiTotalUnidades.setText(String.format("%,d un.", totalUnidadesBase).replace(',', '.'));
@@ -476,14 +518,20 @@ public class MainController {
             // Aplica filtro rápido selecionado nos cards KPI
             List<Produto> listaExibida;
             if ("DISPONIVEL".equals(kpiFiltroAtivo)) {
-                listaExibida = listaBase.stream().filter(p -> (p.getQuantidade() != null ? p.getQuantidade() : 0) > limiteBaixo).toList();
+                listaExibida = listaBase.stream().filter(p -> {
+                    var r = p.getId() != null ? resumosEstoquePorProduto.get(p.getId()) : null;
+                    return r != null ? r.nivelGeral() == com.swstock.util.StockThresholdManager.NivelEstoque.BOM : tm.isEstoqueBom(p);
+                }).toList();
             } else if ("BAIXO".equals(kpiFiltroAtivo)) {
                 listaExibida = listaBase.stream().filter(p -> {
-                    int q = p.getQuantidade() != null ? p.getQuantidade() : 0;
-                    return limiteBaixo > 0 && q >= 1 && q <= limiteBaixo;
+                    var r = p.getId() != null ? resumosEstoquePorProduto.get(p.getId()) : null;
+                    return r != null ? r.nivelGeral() == com.swstock.util.StockThresholdManager.NivelEstoque.BAIXO : tm.isEstoqueBaixo(p);
                 }).toList();
             } else if ("ZERADO".equals(kpiFiltroAtivo)) {
-                listaExibida = listaBase.stream().filter(p -> (p.getQuantidade() != null ? p.getQuantidade() : 0) == 0).toList();
+                listaExibida = listaBase.stream().filter(p -> {
+                    var r = p.getId() != null ? resumosEstoquePorProduto.get(p.getId()) : null;
+                    return r != null ? r.nivelGeral() == com.swstock.util.StockThresholdManager.NivelEstoque.RUIM : tm.isEstoqueRuim(p);
+                }).toList();
             } else {
                 listaExibida = listaBase;
             }
@@ -552,11 +600,10 @@ public class MainController {
             if (temLoc) sb.append(localizacaoFiltroAtiva.toUpperCase());
             if (temLoc && temKpi) sb.append(" • ");
             if (temKpi) {
-                int lim = com.swstock.util.StockThresholdManager.getInstance().getLimiteEstoqueBaixo();
                 switch (kpiFiltroAtivo) {
-                    case "DISPONIVEL" -> sb.append(lim > 0 ? "Disponíveis (> " + lim + " un.)" : "Disponíveis (≥ 1 un.)");
-                    case "BAIXO" -> sb.append(lim > 0 ? "Estoque Baixo (1–" + lim + " un.)" : "Estoque Baixo (desativado)");
-                    case "ZERADO" -> sb.append("Sem Estoque (0 un.)");
+                    case "DISPONIVEL" -> sb.append("Estoque Bom (Verde)");
+                    case "BAIXO" -> sb.append("Estoque Baixo (Laranja)");
+                    case "ZERADO" -> sb.append("Estoque Ruim / Sem Estoque (Vermelho)");
                     default -> {}
                 }
             }

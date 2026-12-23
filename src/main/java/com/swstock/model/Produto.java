@@ -19,6 +19,9 @@ public class Produto {
     private String codigoLoja;
     private String localizacao;
     private Integer quantidade;
+    private Integer limiteEstoqueBom;
+    private Integer limiteEstoqueBaixo;
+    private Integer limiteEstoqueRuim;
     private String urlImagem;
     private String descricaoBreve;
 
@@ -145,6 +148,34 @@ public class Produto {
 
     public void setQuantidade(Integer quantidade) {
         this.quantidade = quantidade;
+    }
+
+    public Integer getLimiteEstoqueBom() {
+        return limiteEstoqueBom;
+    }
+
+    public void setLimiteEstoqueBom(Integer limiteEstoqueBom) {
+        this.limiteEstoqueBom = limiteEstoqueBom;
+    }
+
+    public Integer getLimiteEstoqueBaixo() {
+        return limiteEstoqueBaixo;
+    }
+
+    public void setLimiteEstoqueBaixo(Integer limiteEstoqueBaixo) {
+        this.limiteEstoqueBaixo = limiteEstoqueBaixo;
+    }
+
+    public Integer getLimiteEstoqueRuim() {
+        return limiteEstoqueRuim;
+    }
+
+    public void setLimiteEstoqueRuim(Integer limiteEstoqueRuim) {
+        this.limiteEstoqueRuim = limiteEstoqueRuim;
+    }
+
+    public boolean hasLimiteEstoquePersonalizado() {
+        return limiteEstoqueBom != null || limiteEstoqueBaixo != null || limiteEstoqueRuim != null;
     }
 
     public String getUrlImagem() {

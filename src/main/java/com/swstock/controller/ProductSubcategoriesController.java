@@ -216,13 +216,13 @@ public class ProductSubcategoriesController {
                     setText(item);
                     setAlignment(Pos.CENTER);
                     setStyle("-fx-font-weight: bold; -fx-font-size: 13px; -fx-text-fill: "
-                            + StockThresholdManager.getInstance().getCorTextoEstoque(qtd) + ";");
+                            + StockThresholdManager.getInstance().getCorTextoEstoque(qtd, produto) + ";");
                 }
             }
         });
 
         colStatusSubcategoria.setCellValueFactory(cell -> new SimpleStringProperty(
-                StockThresholdManager.getInstance().getStatusTexto(cell.getValue().getQuantidade())
+                StockThresholdManager.getInstance().getStatusTexto(cell.getValue().getQuantidade(), produto)
         ));
         colStatusSubcategoria.setCellFactory(column -> new TableCell<>() {
             @Override
@@ -238,7 +238,7 @@ public class ProductSubcategoriesController {
                             ? getTableView().getItems().get(idx).getQuantidade()
                             : 0;
                     Label badge = new Label(item);
-                    badge.getStyleClass().add(StockThresholdManager.getInstance().getBadgeStyleClass(qtd));
+                    badge.getStyleClass().add(StockThresholdManager.getInstance().getBadgeStyleClass(qtd, produto));
                     HBox box = new HBox(badge);
                     box.setAlignment(Pos.CENTER);
                     setGraphic(box);

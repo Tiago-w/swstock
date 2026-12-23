@@ -99,6 +99,20 @@ public class ProductDetailController {
     @FXML private Label lblLoadingWebText;
     @FXML private Label lblDeltaEstoque;
 
+    // Limites individuais de cores de estoque por produto ou cor selecionada (Verde / Laranja / Vermelho)
+    @FXML private Label lblTituloLimitesEstoque;
+    @FXML private Label lblHintLimitesProduto;
+    @FXML private CheckBox chkLimitesPersonalizados;
+    @FXML private Label lblStatusLimitesProduto;
+    @FXML private Button btnVoltarPadraoLimites;
+    @FXML private TextField txtLimiteBom;
+    @FXML private TextField txtLimiteBaixo;
+    @FXML private TextField txtLimiteRuim;
+    @FXML private Label lblBadgeLimiteBom;
+    @FXML private Label lblBadgeLimiteBaixo;
+    @FXML private Label lblBadgeLimiteRuim;
+    private boolean isUpdatingLimites = false;
+
     @FXML private TextField txtNome;
     @FXML private TextField txtCodigoLoja;
     @FXML private TextField txtGrupo;
@@ -192,10 +206,251 @@ public class ProductDetailController {
         configurarBadgeResponsavel();
         configurarSeletorOperadoresRapidos();
         configurarCampoQuantidade();
+        configurarLimitesEstoqueProduto();
         configurarTabelaHistorico();
         configurarDropdownInline();
         configurarSeletorCores();
         configurarSeletorSubcategorias();
+    }
+
+    private void configurarLimitesEstoqueProduto() {
+        java.util.function.Consumer<TextField> aplicarFiltroNumerico = tf -> {
+            if (tf != null) {
+                tf.setTextFormatter(new TextFormatter<>(change ->
+                        change.getControlNewText().matches("\\d{0,6}") ? change : null));
+            }
+        };
+        aplicarFiltroNumerico.accept(txtLimiteBom);
+        aplicarFiltroNumerico.accept(txtLimiteBaixo);
+        aplicarFiltroNumerico.accept(txtLimiteRuim);
+
+        // Cada um dos 3 campos (Verde, Laranja e Vermelho) é alterado separadamente,
+        // sem sobrescrever os outros dois ao digitar.
+        Runnable onCampoEditado = () -> {
+            if (isUpdatingLimites) return;
+            isUpdatingLimites = true;
+            try {
+                if (chkLimitesPersonalizados != null) {
+                    chkLimitesPersonalizados.setSelected(true);
+                }
+            } finally {
+                isUpdatingLimites = false;
+            }
+            atualizarVisualLimitesProduto();
+        };
+
+        if (txtLimiteBom != null) {
+            txtLimiteBom.textProperty().addListener((obs, o, n) -> onCampoEditado.run());
+        }
+        if (txtLimiteBaixo != null) {
+            txtLimiteBaixo.textProperty().addListener((obs, o, n) -> onCampoEditado.run());
+        }
+        if (txtLimiteRuim != null) {
+            txtLimiteRuim.textProperty().addListener((obs, o, n) -> onCampoEditado.run());
+        }
+
+        if (chkLimitesPersonalizados != null) {
+            chkLimitesPersonalizados.selectedProperty().addListener((obs, oldVal, newVal) -> {
+                if (isUpdatingLimites) return;
+                if (!Boolean.TRUE.equals(newVal)) {
+                    preencherCamposLimitesComHeranca();
+                } else {
+                    atualizarVisualLimitesProduto();
+                }
+            });
+        }
+    }
+
+    @FXML
+    private void handleVoltarPadraoLimites() {
+        isUpdatingLimites = true;
+        try {
+            if (chkLimitesPersonalizados != null) {
+                chkLimitesPersonalizados.setSelected(false);
+            }
+        } finally {
+            isUpdatingLimites = false;
+        }
+        preencherCamposLimitesComHeranca();
+    }
+
+    private void carregarLimitesEstoqueProduto() {
+        com.swstock.util.StockThresholdManager tm = com.swstock.util.StockThresholdManager.getInstance();
+        boolean editandoCor = corAtiva != null;
+        boolean personalizado;
+        int r, b, bom;
+
+        if (editandoCor) {
+            personalizado = corAtiva.hasLimiteEstoquePersonalizado();
+            r = tm.getLimiteRuimEfetivo(corAtiva, produto);
+            b = tm.getLimiteBaixoEfetivo(corAtiva, produto);
+            bom = tm.getLimiteBomEfetivo(corAtiva, produto);
+        } else {
+            personalizado = produto != null && produto.hasLimiteEstoquePersonalizado();
+            r = personalizado ? tm.getLimiteRuimEfetivo(produto) : tm.getLimiteEstoqueRuim();
+            b = personalizado ? tm.getLimiteBaixoEfetivo(produto) : tm.getLimiteEstoqueBaixo();
+            bom = personalizado ? tm.getLimiteBomEfetivo(produto) : tm.getLimiteEstoqueBom();
+        }
+
+        isUpdatingLimites = true;
+        try {
+            if (lblTituloLimitesEstoque != null) {
+                if (editandoCor) {
+                    String nomeSubCor = obterNomeSubcategoriaEfetiva(corAtiva);
+                    String rotuloCor = nomeSubCor != null
+                            ? (corAtiva.getNomeCor() + " - " + nomeSubCor)
+                            : corAtiva.getNomeCor();
+                    lblTituloLimitesEstoque.setText("NÍVEIS DE ESTOQUE DA COR: " + rotuloCor + " (VERDE / LARANJA / VERMELHO)");
+                } else {
+                    lblTituloLimitesEstoque.setText("NÍVEIS DE ESTOQUE DESTE PRODUTO (VERDE / LARANJA / VERMELHO)");
+                }
+            }
+            if (chkLimitesPersonalizados != null) {
+                chkLimitesPersonalizados.setText(editandoCor
+                        ? "Definir limites próprios para a cor '" + corAtiva.getNomeCor() + "' (sobrescreve o limite do produto)"
+                        : "Definir limites próprios para este produto (sobrescreve o padrão global)");
+                chkLimitesPersonalizados.setSelected(personalizado);
+            }
+            if (lblHintLimitesProduto != null) {
+                boolean mostrarHint = !editandoCor && (!todasCoresDoProduto.isEmpty() || !subcategoriasDoProduto.isEmpty());
+                lblHintLimitesProduto.setVisible(mostrarHint);
+                lblHintLimitesProduto.setManaged(mostrarHint);
+            }
+            if (txtLimiteRuim != null) txtLimiteRuim.setText(String.valueOf(r));
+            if (txtLimiteBaixo != null) txtLimiteBaixo.setText(String.valueOf(b));
+            if (txtLimiteBom != null) txtLimiteBom.setText(String.valueOf(bom));
+        } finally {
+            isUpdatingLimites = false;
+        }
+        atualizarVisualLimitesProduto();
+    }
+
+    private void preencherCamposLimitesComHeranca() {
+        com.swstock.util.StockThresholdManager tm = com.swstock.util.StockThresholdManager.getInstance();
+        int r, b, bom;
+        if (corAtiva != null) {
+            r = tm.getLimiteRuimEfetivo(produto);
+            b = tm.getLimiteBaixoEfetivo(produto);
+            bom = tm.getLimiteBomEfetivo(produto);
+        } else {
+            r = tm.getLimiteEstoqueRuim();
+            b = tm.getLimiteEstoqueBaixo();
+            bom = tm.getLimiteEstoqueBom();
+        }
+        isUpdatingLimites = true;
+        try {
+            if (txtLimiteRuim != null) txtLimiteRuim.setText(String.valueOf(r));
+            if (txtLimiteBaixo != null) txtLimiteBaixo.setText(String.valueOf(b));
+            if (txtLimiteBom != null) txtLimiteBom.setText(String.valueOf(bom));
+        } finally {
+            isUpdatingLimites = false;
+        }
+        atualizarVisualLimitesProduto();
+    }
+
+    private void atualizarVisualLimitesProduto() {
+        boolean editandoCor = corAtiva != null;
+        boolean personalizado = chkLimitesPersonalizados != null && chkLimitesPersonalizados.isSelected();
+        if (lblStatusLimitesProduto != null) {
+            if (personalizado) {
+                lblStatusLimitesProduto.setText(editandoCor ? "Personalizado nesta cor" : "Personalizado neste produto");
+                lblStatusLimitesProduto.setStyle("-fx-background-color: #DBEAFE; -fx-text-fill: #1D4ED8; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 3px 10px; -fx-background-radius: 12px;");
+            } else {
+                String txtPadrao = editandoCor
+                        ? ((produto != null && produto.hasLimiteEstoquePersonalizado()) ? "Herdando do Produto" : "Usando Padrão Global")
+                        : "Usando Padrão Global";
+                lblStatusLimitesProduto.setText(txtPadrao);
+                lblStatusLimitesProduto.setStyle("-fx-background-color: #F1F5F9; -fx-text-fill: #475569; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 3px 10px; -fx-background-radius: 12px;");
+            }
+        }
+        if (btnVoltarPadraoLimites != null) {
+            btnVoltarPadraoLimites.setText(editandoCor ? "Herdar do Produto" : "Voltar ao Padrão");
+            btnVoltarPadraoLimites.setVisible(personalizado);
+            btnVoltarPadraoLimites.setManaged(personalizado);
+        }
+
+        boolean algumVazio = (txtLimiteRuim == null || txtLimiteRuim.getText().trim().isEmpty())
+                || (txtLimiteBaixo == null || txtLimiteBaixo.getText().trim().isEmpty())
+                || (txtLimiteBom == null || txtLimiteBom.getText().trim().isEmpty());
+        if (algumVazio) {
+            if (lblBadgeLimiteBom != null) lblBadgeLimiteBom.setText("—");
+            if (lblBadgeLimiteBaixo != null) lblBadgeLimiteBaixo.setText("—");
+            if (lblBadgeLimiteRuim != null) lblBadgeLimiteRuim.setText("—");
+            return;
+        }
+
+        int r = parseLimiteCampo(txtLimiteRuim, 0);
+        int b = parseLimiteCampo(txtLimiteBaixo, 0);
+        int bom = parseLimiteCampo(txtLimiteBom, 1);
+
+        if (b < r || bom <= b) {
+            if (lblBadgeLimiteBom != null) lblBadgeLimiteBom.setText(bom <= b ? "Deve ser > " + b : "≥ " + bom + " un.");
+            if (lblBadgeLimiteBaixo != null) lblBadgeLimiteBaixo.setText(b < r ? "Deve ser ≥ " + r : "até " + b + " un.");
+            if (lblBadgeLimiteRuim != null) lblBadgeLimiteRuim.setText(r == 0 ? "0 un." : ("0–" + r + " un."));
+            return;
+        }
+
+        if (lblBadgeLimiteBom != null) {
+            lblBadgeLimiteBom.setText("≥ " + bom + " un.");
+        }
+        if (lblBadgeLimiteBaixo != null) {
+            int fimLaranja = bom - 1;
+            if (fimLaranja > r) {
+                int inicio = r + 1;
+                lblBadgeLimiteBaixo.setText(inicio == fimLaranja ? (fimLaranja + " un.") : (inicio + "–" + fimLaranja + " un."));
+            } else {
+                lblBadgeLimiteBaixo.setText("Desativado");
+            }
+        }
+        if (lblBadgeLimiteRuim != null) {
+            lblBadgeLimiteRuim.setText(r == 0 ? "0 un." : ("0–" + r + " un."));
+        }
+    }
+
+    private int parseLimiteCampo(TextField tf, int fallback) {
+        if (tf == null || tf.getText() == null || tf.getText().trim().isEmpty()) {
+            return fallback;
+        }
+        try {
+            return com.swstock.util.StockThresholdManager.sanitizarLimite(Integer.parseInt(tf.getText().trim()));
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private void aplicarLimitesEstoqueNoProduto() {
+        if (produto == null) return;
+        if (chkLimitesPersonalizados != null && chkLimitesPersonalizados.isSelected()) {
+            int r = parseLimiteCampo(txtLimiteRuim, com.swstock.util.StockThresholdManager.DEFAULT_LIMITE_ESTOQUE_RUIM);
+            int b = Math.max(r, parseLimiteCampo(txtLimiteBaixo, com.swstock.util.StockThresholdManager.DEFAULT_LIMITE_ESTOQUE_BAIXO));
+            int bom = Math.max(b + 1, parseLimiteCampo(txtLimiteBom, b + 1));
+            produto.setLimiteEstoqueRuim(r);
+            produto.setLimiteEstoqueBaixo(b);
+            produto.setLimiteEstoqueBom(bom);
+        } else {
+            produto.setLimiteEstoqueRuim(null);
+            produto.setLimiteEstoqueBaixo(null);
+            produto.setLimiteEstoqueBom(null);
+        }
+    }
+
+    private void aplicarLimitesEstoqueNaCorAtiva() throws SQLException {
+        if (corAtiva == null || corAtiva.getId() == null) return;
+        Integer r = null;
+        Integer b = null;
+        Integer bom = null;
+        if (chkLimitesPersonalizados != null && chkLimitesPersonalizados.isSelected()) {
+            int rv = parseLimiteCampo(txtLimiteRuim, com.swstock.util.StockThresholdManager.DEFAULT_LIMITE_ESTOQUE_RUIM);
+            int bv = Math.max(rv, parseLimiteCampo(txtLimiteBaixo, com.swstock.util.StockThresholdManager.DEFAULT_LIMITE_ESTOQUE_BAIXO));
+            int gv = Math.max(bv + 1, parseLimiteCampo(txtLimiteBom, bv + 1));
+            r = rv;
+            b = bv;
+            bom = gv;
+        }
+        produtoCorDAO.updateLimitesEstoque(corAtiva.getId(), bom, b, r);
+        corAtiva.setLimiteEstoqueRuim(r);
+        corAtiva.setLimiteEstoqueBaixo(b);
+        corAtiva.setLimiteEstoqueBom(bom);
     }
 
     private void configurarSeletorOperadoresRapidos() {
@@ -1092,6 +1347,7 @@ public class ProductDetailController {
             carregarSubcategoriasProduto(true);
             carregarCoresProduto();
             atualizarFeedbackDelta(0);
+            carregarLimitesEstoqueProduto();
             carregarOperadoresRapidos();
         } else {
             if (produto.getId() != null) {
@@ -1141,6 +1397,7 @@ public class ProductDetailController {
                 isUpdatingProgrammatically = false;
             }
             atualizarEstadoTravaQuantidade();
+            carregarLimitesEstoqueProduto();
             carregarOperadoresRapidos();
         }
     }
@@ -1231,6 +1488,7 @@ public class ProductDetailController {
         }
         isUpdatingProgrammatically = false;
         atualizarEstadoTravaQuantidade();
+        carregarLimitesEstoqueProduto();
     }
 
     private void atualizarExibicaoSemCorSelecionada() {
@@ -1266,6 +1524,7 @@ public class ProductDetailController {
             atualizarExibicaoSemCorSelecionada();
         }
         atualizarEstadoTravaQuantidade();
+        carregarLimitesEstoqueProduto();
     }
 
     public void selecionarSubcategoriaAtiva(ProdutoSubcategoria sub) {
@@ -1355,6 +1614,7 @@ public class ProductDetailController {
         }
         isUpdatingProgrammatically = false;
         atualizarEstadoTravaQuantidade();
+        carregarLimitesEstoqueProduto();
     }
 
     /**
@@ -2162,6 +2422,7 @@ public class ProductDetailController {
                 produto.setUrlImagem(txtUrlImagem.getText().trim());
                 produto.setDescricaoBreve(txtDescricaoBreve.getText().trim());
                 produto.setTemSubcategorias((chkPossuiSubcategorias != null && chkPossuiSubcategorias.isSelected()) || !subcategoriasDoProduto.isEmpty());
+                aplicarLimitesEstoqueNaCorAtiva();
 
                 produtoDAO.updateSemHistorico(produto);
                 String msgSucesso = "Estoque da cor '" + corAtiva.getNomeCor() + "'" +
@@ -2210,6 +2471,7 @@ public class ProductDetailController {
                 produto.setUrlImagem(txtUrlImagem.getText().trim());
                 produto.setDescricaoBreve(txtDescricaoBreve.getText().trim());
                 produto.setTemSubcategorias(true);
+                aplicarLimitesEstoqueNoProduto();
 
                 produtoDAO.updateSemHistorico(produto);
                 mostrarAlerta(Alert.AlertType.INFORMATION, "Sucesso", "Estoque da subcategoria '" + subcategoriaAtiva.getNomeSubcategoria() + "' e dados salvos no SQLite!");
@@ -2253,6 +2515,7 @@ public class ProductDetailController {
         produto.setUrlImagem(txtUrlImagem.getText().trim());
         produto.setDescricaoBreve(txtDescricaoBreve.getText().trim());
         produto.setTemSubcategorias((chkPossuiSubcategorias != null && chkPossuiSubcategorias.isSelected()) || !subcategoriasDoProduto.isEmpty());
+        aplicarLimitesEstoqueNoProduto();
 
         try {
             if (produto.getId() == null) {
@@ -2371,6 +2634,24 @@ public class ProductDetailController {
         } catch (Exception e) {
             mostrarAlerta(Alert.AlertType.WARNING, "Validação", "Preço a Prazo inválido.");
             return false;
+        }
+        if (chkLimitesPersonalizados != null && chkLimitesPersonalizados.isSelected()) {
+            try {
+                int r = parseLimiteCampo(txtLimiteRuim, -1);
+                int b = parseLimiteCampo(txtLimiteBaixo, -1);
+                int bom = parseLimiteCampo(txtLimiteBom, -1);
+                if (txtLimiteRuim == null || txtLimiteRuim.getText().trim().isEmpty()
+                        || txtLimiteBaixo == null || txtLimiteBaixo.getText().trim().isEmpty()
+                        || txtLimiteBom == null || txtLimiteBom.getText().trim().isEmpty()
+                        || r < 0 || b < r || bom <= b) {
+                    mostrarAlerta(Alert.AlertType.WARNING, "Validação",
+                            "Limites de estoque inválidos.\nO nível Baixo (Laranja) deve ser maior ou igual ao Ruim (Vermelho) e o nível Bom (Verde) deve ser maior que o Baixo (Laranja).");
+                    return false;
+                }
+            } catch (Exception e) {
+                mostrarAlerta(Alert.AlertType.WARNING, "Validação", "Limites de cores de estoque inválidos.");
+                return false;
+            }
         }
         return true;
     }

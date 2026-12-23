@@ -272,7 +272,7 @@
                                     </children>
                                 </HBox>
                                 <Label fx:id="lblKpiZerado" text="0 itens" styleClass="kpi-value" />
-                                <Label text="Itens zerados (0 un.)" styleClass="kpi-sub-empty" />
+                                <Label fx:id="lblKpiSubRuim" text="Itens zerados (0 un.)" styleClass="kpi-sub-empty" />
                             </children>
                         </VBox>
                     </children>
@@ -327,7 +327,7 @@
                         <TableColumn fx:id="colPrecoVista" id="colPrecoVista" minWidth="95.0" prefWidth="125.0" text="VALOR À VISTA" styleClass="col-right" />
                         <TableColumn fx:id="colPrecoPrazo" id="colPrecoPrazo" minWidth="95.0" prefWidth="125.0" text="VALOR A PRAZO" styleClass="col-right" />
                         <TableColumn fx:id="colLocalizacao" id="colLocalizacao" minWidth="110.0" prefWidth="135.0" text="LOCALIZAÇÃO" styleClass="col-left" />
-                        <TableColumn fx:id="colQuantidade" id="colQuantidade" minWidth="90.0" prefWidth="115.0" text="QUANTIDADE" styleClass="col-center" />
+                        <TableColumn fx:id="colQuantidade" id="colQuantidade" minWidth="110.0" prefWidth="148.0" text="QUANTIDADE" styleClass="col-center" />
                         <TableColumn fx:id="colAcoes" id="colAcoes" minWidth="120.0" prefWidth="135.0" text="AÇÕES" sortable="false" styleClass="col-center" />
                     </columns>
                     <columnResizePolicy>

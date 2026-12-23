@@ -261,6 +261,9 @@ public class DatabaseManager {
                 codigoLoja TEXT NOT NULL UNIQUE,
                 localizacao TEXT,
                 quantidade INTEGER NOT NULL DEFAULT 0,
+                limite_estoque_bom INTEGER DEFAULT NULL,
+                limite_estoque_baixo INTEGER DEFAULT NULL,
+                limite_estoque_ruim INTEGER DEFAULT NULL,
                 urlImagem TEXT,
                 descricaoBreve TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -330,6 +333,9 @@ public class DatabaseManager {
                 subcategoria_id INTEGER DEFAULT NULL,
                 nome_cor TEXT NOT NULL,
                 quantidade INTEGER NOT NULL DEFAULT 0,
+                limite_estoque_bom INTEGER DEFAULT NULL,
+                limite_estoque_baixo INTEGER DEFAULT NULL,
+                limite_estoque_ruim INTEGER DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY(produto_id) REFERENCES produtos(id) ON DELETE CASCADE,
@@ -365,6 +371,23 @@ public class DatabaseManager {
             // Migração automática caso a tabela já existisse sem a coluna tem_subcategorias
             try {
                 stmt.execute("ALTER TABLE produtos ADD COLUMN tem_subcategorias INTEGER NOT NULL DEFAULT 0;");
+            } catch (SQLException ignored) {
+                // Coluna já existe
+            }
+
+            // Migração automática para limites individuais de cores de estoque por produto (NULL = usa padrão global)
+            try {
+                stmt.execute("ALTER TABLE produtos ADD COLUMN limite_estoque_bom INTEGER DEFAULT NULL;");
+            } catch (SQLException ignored) {
+                // Coluna já existe
+            }
+            try {
+                stmt.execute("ALTER TABLE produtos ADD COLUMN limite_estoque_baixo INTEGER DEFAULT NULL;");
+            } catch (SQLException ignored) {
+                // Coluna já existe
+            }
+            try {
+                stmt.execute("ALTER TABLE produtos ADD COLUMN limite_estoque_ruim INTEGER DEFAULT NULL;");
             } catch (SQLException ignored) {
                 // Coluna já existe
             }
@@ -455,6 +478,22 @@ public class DatabaseManager {
             }
 
             stmt.execute(createTableProdutoCores);
+            // Migração automática para limites individuais de estoque por cor (NULL = herda do produto/padrão global)
+            try {
+                stmt.execute("ALTER TABLE produto_cores ADD COLUMN limite_estoque_bom INTEGER DEFAULT NULL;");
+            } catch (SQLException ignored) {
+                // Coluna já existe
+            }
+            try {
+                stmt.execute("ALTER TABLE produto_cores ADD COLUMN limite_estoque_baixo INTEGER DEFAULT NULL;");
+            } catch (SQLException ignored) {
+                // Coluna já existe
+            }
+            try {
+                stmt.execute("ALTER TABLE produto_cores ADD COLUMN limite_estoque_ruim INTEGER DEFAULT NULL;");
+            } catch (SQLException ignored) {
+                // Coluna já existe
+            }
             stmt.execute(createIndexCoresProd);
             stmt.execute(createIndexCoresSub);
             stmt.execute(createIndexCoresNome);

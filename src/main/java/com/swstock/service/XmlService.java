@@ -240,6 +240,9 @@ public class XmlService {
                     String descricaoBreve = getTagValue("descricaoBreve", elem);
                     String subcategoria = getTagValue("subcategoria", elem);
                     String temSubStr = getTagValue("tem_subcategorias", elem);
+                    Integer limiteEstoqueBom = parseIntSafe(getTagValue("limiteEstoqueBom", elem), null);
+                    Integer limiteEstoqueBaixo = parseIntSafe(getTagValue("limiteEstoqueBaixo", elem), null);
+                    Integer limiteEstoqueRuim = parseIntSafe(getTagValue("limiteEstoqueRuim", elem), null);
 
                     Produto p = new Produto(nome, grupo, precoVista, precoPrazo, codigoLoja,
                             localizacao, quantidade, urlImagem, descricaoBreve);
@@ -248,6 +251,15 @@ public class XmlService {
                     }
                     if (!temSubStr.isEmpty()) {
                         p.setTemSubcategorias("1".equals(temSubStr) || "true".equalsIgnoreCase(temSubStr));
+                    }
+                    if (limiteEstoqueBom != null) {
+                        p.setLimiteEstoqueBom(Math.max(0, limiteEstoqueBom));
+                    }
+                    if (limiteEstoqueBaixo != null) {
+                        p.setLimiteEstoqueBaixo(Math.max(0, limiteEstoqueBaixo));
+                    }
+                    if (limiteEstoqueRuim != null) {
+                        p.setLimiteEstoqueRuim(Math.max(0, limiteEstoqueRuim));
                     }
                     produtosParaInserirOuAtualizar.add(p);
                 } catch (Exception ex) {
@@ -328,6 +340,9 @@ public class XmlService {
                     String nomeCor = getTagValue("nome_cor", elem);
                     Integer qtdCor = parseIntSafe(getTagValue("quantidade", elem), 0);
                     String nomeSubCor = getTagValue("nome_subcategoria", elem);
+                    Integer limBomCor = parseIntSafe(getTagValue("limiteEstoqueBom", elem), null);
+                    Integer limBaixoCor = parseIntSafe(getTagValue("limiteEstoqueBaixo", elem), null);
+                    Integer limRuimCor = parseIntSafe(getTagValue("limiteEstoqueRuim", elem), null);
 
                     if (nomeCor.isEmpty()) continue;
 
@@ -340,7 +355,7 @@ public class XmlService {
                     }
 
                     if (targetProd != null && targetProd.getId() != null) {
-                        coresPendentes.add(new Object[]{targetProd.getId(), nomeCor, qtdCor, nomeSubCor});
+                        coresPendentes.add(new Object[]{targetProd.getId(), nomeCor, qtdCor, nomeSubCor, limBomCor, limBaixoCor, limRuimCor});
                     }
                 } catch (Exception ex) {
                     LOGGER.log(Level.WARNING, "Erro ao processar cor do XML: " + ex.getMessage());
@@ -400,8 +415,11 @@ public class XmlService {
             String nomeCor = (String) pend[1];
             int qtdCor = (Integer) pend[2];
             String nomeSubCor = (String) pend[3];
+            Integer limBomCor = (Integer) pend[4];
+            Integer limBaixoCor = (Integer) pend[5];
+            Integer limRuimCor = (Integer) pend[6];
             Integer subId = resolverSubcategoriaId(pIdReal, nomeSubCor);
-            if (inserirCorSeNaoExistir(pIdReal, subId, nomeCor, qtdCor)) {
+            if (inserirCorSeNaoExistir(pIdReal, subId, nomeCor, qtdCor, limBomCor, limBaixoCor, limRuimCor)) {
                 coresProcessadas++;
                 produtosComCoresAlteradas.add(pIdReal);
             }
@@ -655,6 +673,9 @@ public class XmlService {
             appendElement(doc, prodElem, "descricaoBreve", p.getDescricaoBreve() != null ? p.getDescricaoBreve() : "");
             appendElement(doc, prodElem, "subcategoria", p.getSubcategoria() != null ? p.getSubcategoria() : "");
             appendElement(doc, prodElem, "tem_subcategorias", Boolean.TRUE.equals(p.isTemSubcategorias()) ? "1" : "0");
+            appendElement(doc, prodElem, "limiteEstoqueBom", p.getLimiteEstoqueBom() != null ? String.valueOf(p.getLimiteEstoqueBom()) : "");
+            appendElement(doc, prodElem, "limiteEstoqueBaixo", p.getLimiteEstoqueBaixo() != null ? String.valueOf(p.getLimiteEstoqueBaixo()) : "");
+            appendElement(doc, prodElem, "limiteEstoqueRuim", p.getLimiteEstoqueRuim() != null ? String.valueOf(p.getLimiteEstoqueRuim()) : "");
 
             produtosElem.appendChild(prodElem);
         }
@@ -676,6 +697,9 @@ public class XmlService {
                     appendElement(doc, corElem, "nome_cor", cor.getNomeCor() != null ? cor.getNomeCor() : "");
                     appendElement(doc, corElem, "nome_subcategoria", cor.getNomeSubcategoria() != null ? cor.getNomeSubcategoria() : "");
                     appendElement(doc, corElem, "quantidade", String.valueOf(cor.getQuantidade() != null ? cor.getQuantidade() : 0));
+                    appendElement(doc, corElem, "limiteEstoqueBom", cor.getLimiteEstoqueBom() != null ? String.valueOf(cor.getLimiteEstoqueBom()) : "");
+                    appendElement(doc, corElem, "limiteEstoqueBaixo", cor.getLimiteEstoqueBaixo() != null ? String.valueOf(cor.getLimiteEstoqueBaixo()) : "");
+                    appendElement(doc, corElem, "limiteEstoqueRuim", cor.getLimiteEstoqueRuim() != null ? String.valueOf(cor.getLimiteEstoqueRuim()) : "");
                     coresElem.appendChild(corElem);
                 }
             }
@@ -847,9 +871,14 @@ public class XmlService {
     }
 
     private boolean inserirCorSeNaoExistir(int produtoId, Integer subcategoriaId, String nomeCor, int quantidade) {
+        return inserirCorSeNaoExistir(produtoId, subcategoriaId, nomeCor, quantidade, null, null, null);
+    }
+
+    private boolean inserirCorSeNaoExistir(int produtoId, Integer subcategoriaId, String nomeCor, int quantidade,
+                                           Integer limiteBom, Integer limiteBaixo, Integer limiteRuim) {
         String nomeLimpo = nomeCor.trim().toUpperCase();
         String sqlCheck = "SELECT id FROM produto_cores WHERE produto_id = ? AND IFNULL(subcategoria_id, -1) = ? AND UPPER(TRIM(nome_cor)) = ?";
-        String sqlInsert = "INSERT INTO produto_cores (produto_id, subcategoria_id, nome_cor, quantidade) VALUES (?, ?, ?, ?)";
+        String sqlInsert = "INSERT INTO produto_cores (produto_id, subcategoria_id, nome_cor, quantidade, limite_estoque_bom, limite_estoque_baixo, limite_estoque_ruim) VALUES (?, ?, ?, ?, ?, ?, ?)";
 
         Connection conn = databaseManager.getConnection();
         try (PreparedStatement checkStmt = conn.prepareStatement(sqlCheck)) {
@@ -858,7 +887,11 @@ public class XmlService {
             checkStmt.setString(3, nomeLimpo);
             try (ResultSet rs = checkStmt.executeQuery()) {
                 if (rs.next()) {
-                    return false; // Ja existe, mantem
+                    int existingId = rs.getInt("id");
+                    if (limiteBom != null || limiteBaixo != null || limiteRuim != null) {
+                        produtoCorDAO.updateLimitesEstoque(existingId, limiteBom, limiteBaixo, limiteRuim);
+                    }
+                    return false; // Ja existe, mantem estoque
                 }
             }
 
@@ -871,6 +904,21 @@ public class XmlService {
                 }
                 insertStmt.setString(3, nomeLimpo);
                 insertStmt.setInt(4, Math.max(0, quantidade));
+                if (limiteBom != null) {
+                    insertStmt.setInt(5, Math.max(0, limiteBom));
+                } else {
+                    insertStmt.setNull(5, java.sql.Types.INTEGER);
+                }
+                if (limiteBaixo != null) {
+                    insertStmt.setInt(6, Math.max(0, limiteBaixo));
+                } else {
+                    insertStmt.setNull(6, java.sql.Types.INTEGER);
+                }
+                if (limiteRuim != null) {
+                    insertStmt.setInt(7, Math.max(0, limiteRuim));
+                } else {
+                    insertStmt.setNull(7, java.sql.Types.INTEGER);
+                }
                 return insertStmt.executeUpdate() > 0;
             }
         } catch (Exception e) {

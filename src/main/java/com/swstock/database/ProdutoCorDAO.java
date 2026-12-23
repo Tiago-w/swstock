@@ -38,13 +38,32 @@ public class ProdutoCorDAO {
     private ProdutoCor mapRow(ResultSet rs) throws SQLException {
         int subIdRaw = rs.getInt("subcategoria_id");
         Integer subId = rs.wasNull() ? null : subIdRaw;
-        return new ProdutoCor(
+        ProdutoCor cor = new ProdutoCor(
                 rs.getInt("id"),
                 rs.getInt("produto_id"),
                 subId,
                 rs.getString("nome_subcategoria"),
                 rs.getString("nome_cor"),
                 rs.getInt("quantidade"));
+        try {
+            Object limBom = rs.getObject("limite_estoque_bom");
+            if (limBom instanceof Number n) {
+                cor.setLimiteEstoqueBom(n.intValue());
+            }
+        } catch (SQLException ignored) {}
+        try {
+            Object limBaixo = rs.getObject("limite_estoque_baixo");
+            if (limBaixo instanceof Number n) {
+                cor.setLimiteEstoqueBaixo(n.intValue());
+            }
+        } catch (SQLException ignored) {}
+        try {
+            Object limRuim = rs.getObject("limite_estoque_ruim");
+            if (limRuim instanceof Number n) {
+                cor.setLimiteEstoqueRuim(n.intValue());
+            }
+        } catch (SQLException ignored) {}
+        return cor;
     }
 
     /**
@@ -54,7 +73,8 @@ public class ProdutoCorDAO {
     public List<ProdutoCor> findByProdutoId(int produtoId) throws SQLException {
         List<ProdutoCor> lista = new ArrayList<>();
         String sql = """
-                SELECT pc.id, pc.produto_id, pc.subcategoria_id, ps.nome_subcategoria, pc.nome_cor, pc.quantidade
+                SELECT pc.id, pc.produto_id, pc.subcategoria_id, ps.nome_subcategoria, pc.nome_cor, pc.quantidade,
+                       pc.limite_estoque_bom, pc.limite_estoque_baixo, pc.limite_estoque_ruim
                 FROM produto_cores pc
                 LEFT JOIN produto_subcategorias ps ON ps.id = pc.subcategoria_id
                 WHERE pc.produto_id = ?
@@ -81,14 +101,16 @@ public class ProdutoCorDAO {
         List<ProdutoCor> lista = new ArrayList<>();
         String sql = subcategoriaId == null
                 ? """
-                        SELECT pc.id, pc.produto_id, pc.subcategoria_id, ps.nome_subcategoria, pc.nome_cor, pc.quantidade
+                        SELECT pc.id, pc.produto_id, pc.subcategoria_id, ps.nome_subcategoria, pc.nome_cor, pc.quantidade,
+                               pc.limite_estoque_bom, pc.limite_estoque_baixo, pc.limite_estoque_ruim
                         FROM produto_cores pc
                         LEFT JOIN produto_subcategorias ps ON ps.id = pc.subcategoria_id
                         WHERE pc.produto_id = ? AND pc.subcategoria_id IS NULL
                         ORDER BY pc.nome_cor ASC
                         """
                 : """
-                        SELECT pc.id, pc.produto_id, pc.subcategoria_id, ps.nome_subcategoria, pc.nome_cor, pc.quantidade
+                        SELECT pc.id, pc.produto_id, pc.subcategoria_id, ps.nome_subcategoria, pc.nome_cor, pc.quantidade,
+                               pc.limite_estoque_bom, pc.limite_estoque_baixo, pc.limite_estoque_ruim
                         FROM produto_cores pc
                         LEFT JOIN produto_subcategorias ps ON ps.id = pc.subcategoria_id
                         WHERE pc.produto_id = ? AND pc.subcategoria_id = ?
@@ -115,7 +137,8 @@ public class ProdutoCorDAO {
      */
     public ProdutoCor findById(int id) throws SQLException {
         String sql = """
-                SELECT pc.id, pc.produto_id, pc.subcategoria_id, ps.nome_subcategoria, pc.nome_cor, pc.quantidade
+                SELECT pc.id, pc.produto_id, pc.subcategoria_id, ps.nome_subcategoria, pc.nome_cor, pc.quantidade,
+                       pc.limite_estoque_bom, pc.limite_estoque_baixo, pc.limite_estoque_ruim
                 FROM produto_cores pc
                 LEFT JOIN produto_subcategorias ps ON ps.id = pc.subcategoria_id
                 WHERE pc.id = ?
@@ -558,7 +581,8 @@ public class ProdutoCorDAO {
     public Map<Integer, List<ProdutoCor>> getAllCoresAgrupadas() throws SQLException {
         Map<Integer, List<ProdutoCor>> mapa = new HashMap<>();
         String sql = """
-                SELECT pc.id, pc.produto_id, pc.subcategoria_id, ps.nome_subcategoria, pc.nome_cor, pc.quantidade
+                SELECT pc.id, pc.produto_id, pc.subcategoria_id, ps.nome_subcategoria, pc.nome_cor, pc.quantidade,
+                       pc.limite_estoque_bom, pc.limite_estoque_baixo, pc.limite_estoque_ruim
                 FROM produto_cores pc
                 LEFT JOIN produto_subcategorias ps ON ps.id = pc.subcategoria_id
                 ORDER BY pc.nome_cor ASC, ps.nome_subcategoria ASC
@@ -572,6 +596,75 @@ public class ProdutoCorDAO {
             }
         }
         return mapa;
+    }
+
+    /**
+     * Atualiza os limites individuais de estoque (Verde / Laranja / Vermelho) de uma cor específica.
+     * Passar valores {@code null} faz a cor voltar a herdar os limites do produto / padrão global.
+     */
+    public boolean updateLimitesEstoque(int corId, Integer limiteBom, Integer limiteBaixo, Integer limiteRuim)
+            throws SQLException {
+        String sql = """
+                UPDATE produto_cores
+                SET limite_estoque_bom = ?,
+                    limite_estoque_baixo = ?,
+                    limite_estoque_ruim = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """;
+        Connection conn = dbManager.getConnection();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+            if (limiteBom != null) {
+                stmt.setInt(1, Math.max(0, limiteBom));
+            } else {
+                stmt.setNull(1, Types.INTEGER);
+            }
+            if (limiteBaixo != null) {
+                stmt.setInt(2, Math.max(0, limiteBaixo));
+            } else {
+                stmt.setNull(2, Types.INTEGER);
+            }
+            if (limiteRuim != null) {
+                stmt.setInt(3, Math.max(0, limiteRuim));
+            } else {
+                stmt.setNull(3, Types.INTEGER);
+            }
+            stmt.setInt(4, corId);
+            return stmt.executeUpdate() > 0;
+        }
+    }
+
+    /**
+     * Remove os limites individuais de todas as cores para que todas voltem a seguir o padrão.
+     */
+    public int limparLimitesPersonalizadosTodasCores() throws SQLException {
+        String sql = """
+                UPDATE produto_cores
+                SET limite_estoque_bom = NULL,
+                    limite_estoque_baixo = NULL,
+                    limite_estoque_ruim = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE limite_estoque_bom IS NOT NULL OR limite_estoque_baixo IS NOT NULL OR limite_estoque_ruim IS NOT NULL
+                """;
+        Connection conn = dbManager.getConnection();
+        try (Statement stmt = conn.createStatement()) {
+            return stmt.executeUpdate(sql);
+        }
+    }
+
+    /**
+     * Retorna a quantidade de cores que possuem limites individuais personalizados.
+     */
+    public int countCoresComLimitePersonalizado() throws SQLException {
+        String sql = """
+                SELECT COUNT(*) FROM produto_cores
+                WHERE limite_estoque_bom IS NOT NULL OR limite_estoque_baixo IS NOT NULL OR limite_estoque_ruim IS NOT NULL
+                """;
+        Connection conn = dbManager.getConnection();
+        try (Statement stmt = conn.createStatement();
+                ResultSet rs = stmt.executeQuery(sql)) {
+            return rs.next() ? rs.getInt(1) : 0;
+        }
     }
 
     private void registrarHistoricoCor(int produtoId, String nomeCor, int anterior, int novo, String motivo,

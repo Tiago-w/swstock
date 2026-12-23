@@ -79,7 +79,7 @@ public class BasesController {
         com.swstock.util.DeadKeyHelper.attach(txtBusca);
         configurarTabela();
         configurarFiltros();
-        com.swstock.util.StockThresholdManager.getInstance().limiteEstoqueBaixoProperty().addListener((obs, o, n) -> {
+        com.swstock.util.StockThresholdManager.getInstance().versaoLimitesProperty().addListener((obs, o, n) -> {
             if (tblBases != null) {
                 tblBases.refresh();
             }

@@ -4,7 +4,7 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<VBox prefHeight="600.0" prefWidth="760.0"
+<VBox prefHeight="600.0" prefWidth="830.0"
       stylesheets="@../css/styles.css"
       style="-fx-background-color: #F8FAFC;"
       xmlns="http://javafx.com/javafx/23"
@@ -74,8 +74,8 @@
                         <TableColumn fx:id="colNomeCor" id="colNomeCor" prefWidth="200.0" text="NOME DA COR" />
                         <TableColumn fx:id="colSubcategoriaCor" id="colSubcategoriaCor" prefWidth="155.0" text="SUBCATEGORIA" style="-fx-alignment: CENTER;" />
                         <TableColumn fx:id="colQtdCor" id="colQtdCor" prefWidth="95.0" text="ESTOQUE" style="-fx-alignment: CENTER;" />
-                        <TableColumn fx:id="colStatusCor" id="colStatusCor" prefWidth="115.0" text="STATUS" style="-fx-alignment: CENTER;" />
-                        <TableColumn fx:id="colAcoesCor" id="colAcoesCor" prefWidth="150.0" text="AÇÕES" style="-fx-alignment: CENTER;" />
+                        <TableColumn fx:id="colStatusCor" id="colStatusCor" prefWidth="120.0" text="STATUS" style="-fx-alignment: CENTER;" />
+                        <TableColumn fx:id="colAcoesCor" id="colAcoesCor" prefWidth="215.0" text="AÇÕES" style="-fx-alignment: CENTER;" />
                     </columns>
                     <columnResizePolicy>
                         <TableView fx:constant="UNCONSTRAINED_RESIZE_POLICY" />

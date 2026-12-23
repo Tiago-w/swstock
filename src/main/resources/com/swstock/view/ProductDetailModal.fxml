@@ -179,6 +179,89 @@
                                             </children>
                                         </VBox>
 
+                                        <!-- Card 1.5: Limites de Cores de Estoque deste Produto (Verde / Laranja / Vermelho) -->
+                                        <VBox spacing="10.0" styleClass="product-section-card">
+                                            <children>
+                                                <HBox alignment="CENTER_LEFT" spacing="10.0">
+                                                    <children>
+                                                        <Group>
+                                                            <SVGPath content="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"
+                                                                     fill="#C2410C" scaleX="0.62" scaleY="0.62" />
+                                                        </Group>
+                                                        <Label fx:id="lblTituloLimitesEstoque" text="NÍVEIS DE ESTOQUE DESTE PRODUTO (VERDE / LARANJA / VERMELHO)" styleClass="login-field-label" />
+                                                        <Region HBox.hgrow="ALWAYS" />
+                                                        <Label fx:id="lblStatusLimitesProduto" text="Usando Padrão Global"
+                                                               style="-fx-background-color: #F1F5F9; -fx-text-fill: #475569; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 3px 10px; -fx-background-radius: 12px;" />
+                                                        <Button fx:id="btnVoltarPadraoLimites" onAction="#handleVoltarPadraoLimites"
+                                                                styleClass="btn-mini-slate" text="Voltar ao Padrão" visible="false" managed="false" />
+                                                    </children>
+                                                </HBox>
+
+                                                <CheckBox fx:id="chkLimitesPersonalizados"
+                                                          text="Definir limites próprios para este produto (sobrescreve o padrão global)"
+                                                          style="-fx-font-size: 11.5px; -fx-font-weight: bold; -fx-text-fill: #334155; -fx-cursor: hand;" />
+
+                                                <Label fx:id="lblHintLimitesProduto" visible="false" managed="false" wrapText="true"
+                                                       text="Este limite é avaliado individualmente em cada cor/variação (selecione uma cor acima para definir limites próprios daquela cor)."
+                                                       style="-fx-font-size: 11px; -fx-text-fill: #64748B;" />
+
+                                                <HBox spacing="12.0" alignment="CENTER_LEFT">
+                                                    <children>
+                                                        <!-- Nível Bom (Verde) -->
+                                                        <VBox spacing="6.0" HBox.hgrow="ALWAYS"
+                                                              style="-fx-background-color: #F0FDF4; -fx-border-color: #BBF7D0; -fx-border-radius: 8px; -fx-background-radius: 8px; -fx-padding: 10px 12px;">
+                                                            <children>
+                                                                <Label text="BOM (VERDE) — A PARTIR DE"
+                                                                       style="-fx-font-size: 10.5px; -fx-font-weight: bold; -fx-text-fill: #15803D;" />
+                                                                <HBox alignment="CENTER_LEFT" spacing="8.0">
+                                                                    <children>
+                                                                        <TextField fx:id="txtLimiteBom" prefWidth="76.0" styleClass="modal-text-field" text="6" />
+                                                                        <Label text="un." style="-fx-font-size: 11.5px; -fx-font-weight: bold; -fx-text-fill: #166534;" />
+                                                                        <Region HBox.hgrow="ALWAYS" />
+                                                                        <Label fx:id="lblBadgeLimiteBom" text="≥ 6 un." styleClass="badge-stock-ok" />
+                                                                    </children>
+                                                                </HBox>
+                                                            </children>
+                                                        </VBox>
+
+                                                        <!-- Nível Baixo (Laranja) -->
+                                                        <VBox spacing="6.0" HBox.hgrow="ALWAYS"
+                                                              style="-fx-background-color: #FFF7ED; -fx-border-color: #FED7AA; -fx-border-radius: 8px; -fx-background-radius: 8px; -fx-padding: 10px 12px;">
+                                                            <children>
+                                                                <Label text="BAIXO (LARANJA) — ATÉ"
+                                                                       style="-fx-font-size: 10.5px; -fx-font-weight: bold; -fx-text-fill: #C2410C;" />
+                                                                <HBox alignment="CENTER_LEFT" spacing="8.0">
+                                                                    <children>
+                                                                        <TextField fx:id="txtLimiteBaixo" prefWidth="76.0" styleClass="modal-text-field" text="5" />
+                                                                        <Label text="un." style="-fx-font-size: 11.5px; -fx-font-weight: bold; -fx-text-fill: #9A3412;" />
+                                                                        <Region HBox.hgrow="ALWAYS" />
+                                                                        <Label fx:id="lblBadgeLimiteBaixo" text="1–5 un." styleClass="badge-stock-low" />
+                                                                    </children>
+                                                                </HBox>
+                                                            </children>
+                                                        </VBox>
+
+                                                        <!-- Nível Ruim (Vermelho) -->
+                                                        <VBox spacing="6.0" HBox.hgrow="ALWAYS"
+                                                              style="-fx-background-color: #FEF2F2; -fx-border-color: #FECACA; -fx-border-radius: 8px; -fx-background-radius: 8px; -fx-padding: 10px 12px;">
+                                                            <children>
+                                                                <Label text="RUIM (VERMELHO) — ATÉ"
+                                                                       style="-fx-font-size: 10.5px; -fx-font-weight: bold; -fx-text-fill: #B91C1C;" />
+                                                                <HBox alignment="CENTER_LEFT" spacing="8.0">
+                                                                    <children>
+                                                                        <TextField fx:id="txtLimiteRuim" prefWidth="76.0" styleClass="modal-text-field" text="0" />
+                                                                        <Label text="un." style="-fx-font-size: 11.5px; -fx-font-weight: bold; -fx-text-fill: #991B1B;" />
+                                                                        <Region HBox.hgrow="ALWAYS" />
+                                                                        <Label fx:id="lblBadgeLimiteRuim" text="0 un." styleClass="badge-stock-empty" />
+                                                                    </children>
+                                                                </HBox>
+                                                            </children>
+                                                        </VBox>
+                                                    </children>
+                                                </HBox>
+                                            </children>
+                                        </VBox>
+
                                         <!-- Card 2: Dados Cadastrais e Valores -->
                                         <VBox spacing="14.0" styleClass="product-section-card">
                                             <children>

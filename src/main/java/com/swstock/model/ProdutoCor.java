@@ -14,6 +14,9 @@ public class ProdutoCor {
     private String nomeSubcategoria;
     private String nomeCor;
     private Integer quantidade;
+    private Integer limiteEstoqueBom;
+    private Integer limiteEstoqueBaixo;
+    private Integer limiteEstoqueRuim;
 
     public ProdutoCor() {
         this.quantidade = 0;
@@ -90,6 +93,34 @@ public class ProdutoCor {
 
     public void setQuantidade(Integer quantidade) {
         this.quantidade = quantidade != null ? quantidade : 0;
+    }
+
+    public Integer getLimiteEstoqueBom() {
+        return limiteEstoqueBom;
+    }
+
+    public void setLimiteEstoqueBom(Integer limiteEstoqueBom) {
+        this.limiteEstoqueBom = limiteEstoqueBom;
+    }
+
+    public Integer getLimiteEstoqueBaixo() {
+        return limiteEstoqueBaixo;
+    }
+
+    public void setLimiteEstoqueBaixo(Integer limiteEstoqueBaixo) {
+        this.limiteEstoqueBaixo = limiteEstoqueBaixo;
+    }
+
+    public Integer getLimiteEstoqueRuim() {
+        return limiteEstoqueRuim;
+    }
+
+    public void setLimiteEstoqueRuim(Integer limiteEstoqueRuim) {
+        this.limiteEstoqueRuim = limiteEstoqueRuim;
+    }
+
+    public boolean hasLimiteEstoquePersonalizado() {
+        return limiteEstoqueBom != null || limiteEstoqueBaixo != null || limiteEstoqueRuim != null;
     }
 
     @Override
